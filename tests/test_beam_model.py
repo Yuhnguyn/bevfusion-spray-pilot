@@ -10,9 +10,11 @@ from spray.beam_model import (
     ELEVATION_MAX_DEG,
     ELEVATION_MIN_DEG,
     ELEVATION_STEP_DEG,
+    NUSCENES_AZIMUTH_STEP_DEG,
     beams_intersecting_sphere,
     build_beams,
     load_beam_table,
+    load_nuscenes_beam_table,
     omega_tia_sr,
     ray_directions,
     ray_sphere_intersect,
@@ -112,3 +114,41 @@ def test_oblique_ray_hits_a_sphere_placed_on_it():
     assert np.isfinite(t0[0]) and np.isfinite(t1[0])
     midpoint = 0.5 * (t0[0] + t1[0]) * direction
     assert np.linalg.norm(center - midpoint) <= 1e-9
+
+
+def test_nuscenes_table_has_32_rings():
+    assert len(load_nuscenes_beam_table().elevation_deg) == 32
+
+
+def test_nuscenes_table_spans_hdl32e_fov():
+    elevation = np.asarray(load_nuscenes_beam_table().elevation_deg)
+
+    assert elevation[0] == pytest.approx(-30.67, abs=0.01)
+    assert elevation[-1] == pytest.approx(10.67, abs=0.01)
+
+
+def test_nuscenes_azimuth_count_is_1127():
+    table = load_nuscenes_beam_table()
+
+    assert int(round(360.0 / table.azimuth_step_deg)) == 1127
+
+
+def test_nuscenes_table_differs_from_sspp():
+    nuscenes = load_nuscenes_beam_table()
+    sspp = load_beam_table()
+
+    assert nuscenes != sspp
+    assert len(nuscenes.elevation_deg) != len(sspp.elevation_deg)
+
+
+def test_omega_uses_the_table_not_the_global_constant():
+    nuscenes = load_nuscenes_beam_table()
+    sspp = load_beam_table()
+
+    assert omega_tia_sr(nuscenes) != omega_tia_sr(sspp)
+    expected = np.radians(NUSCENES_AZIMUTH_STEP_DEG) * np.radians(4.0 / 3.0)
+    assert omega_tia_sr(nuscenes) == pytest.approx(expected, rel=1e-4)
+
+
+def test_sspp_omega_unchanged():
+    assert omega_tia_sr(load_beam_table()) == pytest.approx(2.003e-5, rel=1e-2)

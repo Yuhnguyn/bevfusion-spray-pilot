@@ -21,11 +21,16 @@ __all__ = [
     "ELEVATION_MAX_DEG",
     "ELEVATION_MIN_DEG",
     "ELEVATION_STEP_DEG",
+    "NUSCENES_AZIMUTH_STEP_DEG",
+    "NUSCENES_ELEVATION_MAX_DEG",
+    "NUSCENES_ELEVATION_MIN_DEG",
+    "NUSCENES_ELEVATION_STEP_DEG",
     "BeamTable",
     "BeamTableError",
     "beams_intersecting_sphere",
     "build_beams",
     "load_beam_table",
+    "load_nuscenes_beam_table",
     "omega_tia_sr",
     "ray_directions",
     "ray_sphere_intersect",
@@ -38,6 +43,14 @@ ELEVATION_MAX_DEG = 5.88
 ELEVATION_STEP_DEG = 0.333
 # [ĐO] measured azimuth step of the local release; 360 / step = 1,825 columns.
 AZIMUTH_STEP_DEG = 0.197307
+
+# [ĐO] nuScenes LIDAR_TOP = Velodyne HDL-32E, đo trên 4 frame
+# (samples/LIDAR_TOP/*.pcd.bin, babydriver1233 Mini). Lưới đều lệch tối đa
+# 0,092° so với bảng đo được (6,9 % bước) => dùng lưới đều là đủ.
+NUSCENES_ELEVATION_MIN_DEG = -30.67
+NUSCENES_ELEVATION_MAX_DEG = 10.67
+NUSCENES_ELEVATION_STEP_DEG = 4.0 / 3.0   # ≈1,333° — đúng 4/3 để ra 32 ring
+NUSCENES_AZIMUTH_STEP_DEG = 0.3195    # đo được, 360/0.3195 = 1.127 cột
 
 
 class BeamTableError(ValueError):
@@ -69,6 +82,42 @@ def load_beam_table() -> BeamTable:
     return BeamTable(
         elevation_deg=tuple(float(value) for value in elevation),
         azimuth_step_deg=AZIMUTH_STEP_DEG,
+    )
+
+
+def load_nuscenes_beam_table() -> BeamTable:
+    """Bảng HDL-32E của nuScenes — 32 ring × 1.127 cột = 36.064 tia.
+
+    [ĐO] Đo trên 4 frame ``samples/LIDAR_TOP/*.pcd.bin`` của bản Kaggle
+    ``babydriver1233/lephyjepa-nuscenes-mini-lidar-dataset-v-1-0``: 32 ring,
+    elevation −30,66°…+10,68°, bước dọc 1,333°, azimuth step 0,3195°.
+    Lưới **đều** dùng ở đây lệch tối đa **0,092°** so với bảng đo được
+    (6,9 % bước) nên đủ để đếm tia.
+
+    Dùng ``1e-9`` ở cận trên để ``np.arange`` bao điểm cuối; nếu số ring ra
+    khác 32 hoặc số cột azimuth khác 1.127 thì bảng không còn là HDL-32E và
+    phải báo lỗi thay vì tự chỉnh step.
+    """
+    elevation = np.arange(
+        NUSCENES_ELEVATION_MIN_DEG,
+        NUSCENES_ELEVATION_MAX_DEG + 1e-9,
+        NUSCENES_ELEVATION_STEP_DEG,
+        dtype=np.float64,
+    )
+    if elevation.size != 32:
+        raise BeamTableError(
+            "HDL-32E elevation grid must have 32 rings, got "
+            f"{elevation.size}"
+        )
+    n_azimuth = int(round(360.0 / NUSCENES_AZIMUTH_STEP_DEG))
+    if n_azimuth != 1127:
+        raise BeamTableError(
+            "HDL-32E azimuth grid must have 1127 columns, got "
+            f"{n_azimuth}"
+        )
+    return BeamTable(
+        elevation_deg=tuple(float(value) for value in elevation),
+        azimuth_step_deg=NUSCENES_AZIMUTH_STEP_DEG,
     )
 
 
@@ -123,10 +172,19 @@ def ray_directions(elev_deg, az_deg) -> np.ndarray:
 
 
 def omega_tia_sr(table: BeamTable) -> float:
-    """Solid angle of one beam cell: ``Δaz · Δel`` in steradians."""
-    azimuth_step = np.radians(table.azimuth_step_deg)
-    elevation_step = np.radians(ELEVATION_STEP_DEG)
-    return float(azimuth_step * elevation_step)
+    """Solid angle of one beam cell, ``Δaz · Δel`` in steradians.
+
+    ``Δel`` is taken from ``table`` (median gap when it has ≥2 rings), not from
+    the module-level SSPP constant — the nuScenes table has a different step.
+    """
+    elevation = np.asarray(table.elevation_deg, dtype=np.float64)
+    if elevation.size >= 2:
+        elevation_step_deg = float(np.median(np.diff(elevation)))
+    else:
+        elevation_step_deg = ELEVATION_STEP_DEG
+    return float(
+        np.radians(table.azimuth_step_deg) * np.radians(elevation_step_deg)
+    )
 
 
 def beams_intersecting_sphere(
