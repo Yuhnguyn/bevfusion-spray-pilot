@@ -1,7 +1,24 @@
 # Ticket 05 — Scorecard theo **3 tiêu chí Paper A** (Fig. 11a, Fig. 12, Fig. 11b)
 
 **Skill:** không
-**PHỤ THUỘC:** ticket 03 đã xong và đã commit (`55e306f`). `git status` phải sạch (ngoài `.scratch/`).
+**PHỤ THUỘC:** ticket 03 đã xong và đã commit (`69b32ca`).
+
+## MÔI TRƯỜNG — làm việc trong worktree riêng, KHÔNG phải repo chính
+
+```
+thư mục làm việc : /Users/huynguyen/projects/bevfusion-scorecard
+nhánh            : scorecard-paper   (cắt từ nuscenes-train @ b166a52)
+repo chính       : /Users/huynguyen/projects/bevfusion-spray-pilot  ← KHÔNG sửa, KHÔNG cd sang
+```
+
+`data/` và `.scratch/tmp` trong worktree là **symlink** sang repo chính — đọc bình thường, nhưng
+**không** commit chúng, không `rm -rf` chúng, không ghi file mới vào `.scratch/tmp` bằng cách
+`rm` thư mục (sẽ xoá dữ liệu thật của repo chính).
+
+Mọi lệnh git chạy trong `/Users/huynguyen/projects/bevfusion-scorecard`. Commit ở đó, nhánh
+`scorecard-paper`. **Không** merge vào `nuscenes-train` — PM làm việc đó sau khi nghiệm thu.
+
+Baseline test trong worktree (`2026-11-28`, đo rồi): **211 passed**.
 
 ## Mục tiêu (một câu)
 
