@@ -73,9 +73,19 @@ Không chạy lại generator cho P1 ở static. Nguồn đã đo sẵn (2026-11
 - P1/P2 **phải chạy lại** vế sinh bằng code hiện tại, không dùng `gen_static.jsonl`.
   Dùng `scripts/measure_cdf_over_range.py --mode gen-static` (mode đã có, không sửa script), cờ ghi
   file là **`--gen-static-jsonl`** (KHÔNG phải `--out`; xem `--help`), ghi ra
-  `.scratch/tmp/cdf/gen_static_2026-11-28.jsonl`, rồi so số mới với số cũ và **in cả hai** trong báo
+  `.scratch/tmp/cdf/gen_static_NEW.jsonl`, rồi so số mới với số cũ và **in cả hai** trong báo
   cáo — chênh lệch chính là tác động của ticket 02b, thông tin có giá trị.
   (`--seeds` default 4; `--speeds` default đủ 9 tốc độ 50–130.)
+
+  ⚠️ Trong `.scratch/tmp/cdf/` có sẵn `gen_static_2026-11-28.jsonl` (10:35 hôm nay) — **nguồn gốc
+  chưa xác định**, không ai ghi lại nó chạy bằng code nào. **Không dùng file đó.** Chạy lại và ghi
+  thành tên khác; nếu muốn đối chiếu thì ghi chú "khớp/không khớp với file mồ côi kia" như một quan
+  sát, không phải nguồn số.
+
+  Số đã biết để kiểm tra sức khoẻ (đo sơ bằng tay, chỉ để phát hiện làm sai, **không** phải đích):
+  bản CŨ 19/11 cho det/frame ≈ 17,4 / 178,5 / 1052,7 ở `car_range` 50±5 m cho 50/80/130 km/h;
+  bản MỚI sửa bởi ticket 02b rơi xuống ≈ 22,2 / 70,0 / 75,2. Nếu số của bạn rơi vào bậc 10³ thì
+  đang dùng code cũ hoặc nhầm file.
 - Vế thật (`real_static.jsonl`) đo trên dữ liệu RoadSpray, không phụ thuộc code generator ⇒ dùng lại
   được, nhưng phải nói rõ nó đo ngày 2026-11-19.
 
