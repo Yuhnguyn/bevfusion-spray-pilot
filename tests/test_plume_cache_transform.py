@@ -2,6 +2,12 @@
 
 Ticket 07. Dataloader nhiều worker không được tự sinh plume (mỗi worker một
 ``PlumeState`` ⇒ mật độ thưa âm thầm), nên transform này chỉ tra cứu token.
+
+Ticket 11 thêm nhóm test ``BasePoints``: trên laptop không có mmdet3d nên
+transform trả ndarray và mọi test cũ vẫn xanh, trong khi arm B crash thật trên
+Kaggle ở ``ObjectPaste``/``GlobalRotScaleTrans``/``RandomFlip3D``/
+``PointsRangeFilter``. Các test dưới dùng một lớp giả lập đúng những method mà
+pipeline vendor gọi, để lỗi mất type không thể tái phát mà không ai biết.
 """
 
 import numpy as np
@@ -80,3 +86,134 @@ def test_cache_object_is_reused_without_mutation(tmp_path):
 
     assert second[0, 0] == pytest.approx(0.0)
     assert np.array_equal(second, detections)
+
+
+# ---------------------------------------------------------------- BasePoints
+
+
+class _FakePoints:
+    """Giả lập ``mmdet3d.core.points.BasePoints`` đủ để bắt lỗi mất type.
+
+    Chỉ cài những gì pipeline vendor gọi thật (xem
+    ``transforms_3d.py``/``formating.py``): ``coord``, ``rotate``,
+    ``translate``, ``scale``, ``flip``, ``in_range_3d``, ``tensor``.
+    Mỗi method raise ``AttributeError`` nếu ai đó truyền ndarray vào — đúng
+    như vendor sẽ làm.
+    """
+
+    def __init__(self, tensor, points_dim=5, attribute_dims=None):
+        self.tensor = np.asarray(tensor, dtype=np.float32)
+        self.points_dim = points_dim
+        self.attribute_dims = attribute_dims
+
+    def __len__(self):
+        return self.tensor.shape[0]
+
+    def __array__(self, dtype=None):
+        return self.tensor if dtype is None else self.tensor.astype(dtype)
+
+    @property
+    def coord(self):
+        return self.tensor[:, :3]
+
+    def rotate(self, angle):
+        self.tensor[:, 0] = self.tensor[:, 0]  # method co mat la du
+        return self.tensor
+
+    def translate(self, offset):
+        self.tensor[:, :3] += offset
+        return self.tensor
+
+    def scale(self, factor):
+        self.tensor[:, :3] *= factor
+        return self.tensor
+
+    def flip(self, direction):
+        return self.tensor
+
+    def in_range_3d(self, rng):
+        return np.ones(len(self), dtype=bool)
+
+
+def _fake_pipeline_tail(points):
+    """Ba method vendor gọi ngay sau ``PlumeCacheTransform`` trong arm B."""
+    points.coord                       # ObjectPaste:  points.coord.numpy()
+    points.rotate(0.1)                 # GlobalRotScaleTrans
+    points.flip("horizontal")          # RandomFlip3D
+    points.in_range_3d(None)           # PointsRangeFilter
+    return points
+
+
+def test_transform_preserves_basetype(tmp_path):
+    """Type của ``points`` phải giữ nguyên — không được hạ xuống ndarray."""
+    cache_path = tmp_path / "cache.npz"
+    _write_cache(cache_path, "tok-1", np.ones((7, 5), dtype=np.float32))
+    transform = PlumeCacheTransform(cache_path=str(cache_path))
+    original = _FakePoints(np.zeros((100, 5), dtype=np.float32))
+
+    out = transform({"points": original, "metadata": {"token": "tok-1"}})
+
+    assert type(out["points"]) is _FakePoints, (
+        f"transform trả {type(out['points']).__name__}; pipeline vendor cần "
+        "__FakePoints/BasePoints, không phải ndarray"
+    )
+    assert len(out["points"]) == 107
+
+
+def test_transform_survives_the_vendor_pipeline_tail(tmp_path):
+    """Đây là test khoá lỗi: arm B phải qua được ObjectPaste/GRS/Flip/Filter."""
+    cache_path = tmp_path / "cache.npz"
+    _write_cache(cache_path, "tok-1", np.ones((7, 5), dtype=np.float32))
+    transform = PlumeCacheTransform(cache_path=str(cache_path))
+
+    out = transform({"points": _FakePoints(np.zeros((100, 5), dtype=np.float32)),
+                    "metadata": {"token": "tok-1"}})
+
+    # Nếu transform trả ndarray, dòng dưới nổ AttributeError y như trên Kaggle.
+    _fake_pipeline_tail(out["points"])
+
+
+def test_transform_keeps_points_dim_and_attribute_dims(tmp_path):
+    """Bọc lại phải giữ ``points_dim`` và ``attribute_dims`` (timestamp sweeps)."""
+    cache_path = tmp_path / "cache.npz"
+    _write_cache(cache_path, "tok-1", np.ones((2, 5), dtype=np.float32))
+    transform = PlumeCacheTransform(cache_path=str(cache_path))
+    original = _FakePoints(
+        np.zeros((10, 5), dtype=np.float32),
+        points_dim=5,
+        attribute_dims={"timestamp": 4},
+    )
+
+    out = transform({"points": original, "metadata": {"token": "tok-1"}})
+
+    assert out["points"].points_dim == 5
+    assert out["points"].attribute_dims == {"timestamp": 4}
+
+
+def test_transform_rejects_cache_with_wrong_column_count(tmp_path):
+    """Cache 4 cột mà points 5 cột ⇒ phải raise, không được concat mù."""
+    cache_path = tmp_path / "cache.npz"
+    np.savez_compressed(
+        cache_path,
+        tokens=np.array(["tok-1"]),
+        offsets=np.array([0, 2]),
+        points=np.zeros((2, 4), dtype=np.float32),
+    )
+    transform = PlumeCacheTransform(cache_path=str(cache_path))
+
+    with pytest.raises((ValueError, IndexError)):
+        transform({"points": _FakePoints(np.zeros((10, 5), dtype=np.float32)),
+                   "metadata": {"token": "tok-1"}})
+
+
+def test_ndarray_input_still_returns_ndarray(tmp_path):
+    """Không có mmdet3d (laptop) thì ``_like`` trả ndarray — đường cũ không đổi."""
+    cache_path = tmp_path / "cache.npz"
+    _write_cache(cache_path, "tok-1", np.ones((3, 5), dtype=np.float32))
+    transform = PlumeCacheTransform(cache_path=str(cache_path))
+
+    out = transform({"points": np.zeros((4, 5), dtype=np.float32),
+                     "metadata": {"token": "tok-1"}})
+
+    assert isinstance(out["points"], np.ndarray)
+    assert out["points"].shape == (7, 5)
