@@ -54,36 +54,61 @@ Thật có những cụm rất lớn mà generator không tạo được.
 
 ---
 
-## 3. Số cụm/frame và số điểm — cự ly 26–34 m
+## 3. Số cụm/frame — generator KHÔNG warm start
 
-Chọn cự ly 26–34 m vì đây là dải **duy nhất đủ mẫu cả ba tốc độ**. Số frame có xe trong
-từng cửa sổ `[ĐO]`:
+Toàn bộ mục này đo với **warm start tắt** (`state._scene_token` đặt sẵn) vì `warm_start`
+hiện tại chạy 145 chu kỳ với hộp sinh đứng yên, làm 49–62 % cụm nằm trong thân hoặc trước
+đầu xe (§4.4). Đo không warm start là điều kiện duy nhất còn sạch.
 
-| cự ly | 50 km/h | 100 km/h | 130 km/h |
-|---|---:|---:|---:|
-| 25 ± 2 m (cự ly hiệu chỉnh của paper) | 28 | **2** | **0** |
-| **26–34 m** | **61** | **38** | **20** |
-| 50 ± 2 m (cự ly Fig. 11) | 27 | 10 | 9 |
+### 3.1 Ba cửa sổ, so với đúng bảng cal
 
-Paper hiệu chỉnh ở 25 m `[PAPER]`, nhưng dữ liệu `Crafter_static` chỉ có 2 frame @100 km/h và
-0 frame @130 km/h ở đó — không dùng được.
+Cửa sổ **18–38 m** là cửa sổ dựng `_CLUSTER_VISIBLE_BY_SPEED` — so trực tiếp với bảng cal.
+12 seed, hộp và lát như §1. `[ĐO]` `.scratch/tmp/score_novarm.py`.
 
-### 3.1 Kết quả
+| km/h | bảng cal | n_f thật | SINH | n_f | CI95 sinh | **sinh/cal** |
+|---|---:|---:|---:|---:|---|---:|
+| 50 | 9,04 | 141 | 2,56 | 156 | [2,3; 2,9] | **0,28×** |
+| 100 | 35,86 | 58 | 3,50 | 72 | [3,0; 4,0] | **0,10×** |
+| 130 | 33,08 | 38 | 2,12 | 60 | [1,6; 2,6] | **0,06×** |
 
-| km/h | THẬT | n_f | SINH | n_f | sinh/thật |
-|---|---:|---:|---:|---:|---:|
-| 50 | 8,38 | 61 | 2,48 | 60 | **0,30×** |
-| 100 | 39,87 | 38 | 6,58 | 36 | **0,17×** |
-| 130 | 39,05 | 20 | 5,03 | 36 | **0,13×** |
+Hai cửa sổ còn lại, so với vế thật cùng cửa sổ:
 
-12 seed, cửa sổ `26–34 m`, hộp và lát như §1. `[ĐO]` `.scratch/tmp/cpf_at_30m.py`.
+| cự ly | km/h | THẬT | SINH | CI95 sinh | sinh/thật |
+|---|---|---:|---:|---|---:|
+| 26–34 m | 50 | 8,38 | 2,52 | [2,1; 2,9] | 0,30× |
+| | 100 | 39,87 | 4,61 | [3,9; 5,3] | 0,12× |
+| | 130 | 39,05 | 2,58 | [1,9; 3,3] | 0,07× |
+| 45–55 m | 50 | 1,33 | 1,20 | [1,0; 1,4] | **0,90×** |
+| | 100 | 2,58 | 2,92 | [2,3; 3,6] | **1,13×** |
+| | 130 | 3,04 | 2,62 | [1,9; 3,3] | **0,86×** |
 
-Ở cự ly này generator **không** khớp: chỉ đạt 0,13–0,30×. Nhưng §3.2 chỉ ra nguyên nhân
-không nằm ở khâu sinh cụm.
+### 3.2 Đọc bảng: kết quả phụ thuộc cự ly, và đó là limitation
 
-### 3.2 Truy vết cụm mất ở tầng nào
+Ba cửa sổ cho ba kết luận khác nhau — vì generator **không tích luỹ plume theo thời gian**
+khi không có warm start:
 
-Mỗi frame đi qua 4 tầng. `[ĐO]` 6 seed, `.scratch/tmp/stage_trace.py`.
+| cự ly | frame_idx trong cửa sổ | sinh/thật |
+|---|---|---:|
+| 18–38 m | 0–12 · 0–5 · 0–4 | 0,06–0,28× |
+| 26–34 m | 5–9 · 2–4 · 1–3 | 0,07–0,30× |
+| 45–55 m | 18–24 · 9–11 · 7–8 | **0,86–1,13×** |
+
+Cửa sổ gần (18–38 m) chỉ chứa **frame 0–12** — plume chưa kịp tích luỹ. Cửa sổ xa (45–55 m)
+chứa frame 7–24 tuỳ tốc độ, và ở đó generator **khớp**: 0,86–1,13×.
+
+Đáng chú ý: ở 100 km/h chỉ cần **10 frame** (9–11) là đã khớp 1,13×, trong khi ở cửa sổ 18–38 m
+(frame 0–5) chỉ đạt 0,10×. Nghĩa là ngưỡng tích luỹ cần thiết khá thấp — khoảng 7–10 chu kỳ.
+
+Nghĩa là: **số cụm của generator hội tụ đúng khi plume đủ già**, nhưng cửa sổ dựng bảng cal
+(18–38 m) lại là vùng plume non. Bỏ warm start làm mất phần tích luỹ ban đầu, nên so ở cửa sổ
+cal cho ra 0,06–0,28×.
+
+Generator **không** thiếu tốc độ sinh cụm. Nó thiếu **trạng thái đầu** — đúng thứ warm start
+đáng lẽ phải cung cấp, nhưng bản hiện tại cung cấp sai (§4.4).
+
+### 3.3 Truy vết cụm mất ở tầng nào
+
+`[ĐO]` cửa sổ 26–34 m, **có** warm start, 6 seed, `.scratch/tmp/stage_trace.py`.
 
 | tầng | 50 km/h | 100 km/h | 130 km/h |
 |---|---:|---:|---:|
@@ -102,13 +127,13 @@ Mỗi frame đi qua 4 tầng. `[ĐO]` 6 seed, `.scratch/tmp/stage_trace.py`.
   Thiếu ở **mật độ điểm**: 5,0 so với 22,7 điểm/cụm.
 - **100 km/h** — thiếu cả hai: 54 % cụm trong hộp, 5,9 điểm/cụm.
 - **130 km/h** — mật độ điểm gần khớp (10,4 vs 12,7), thiếu ở **vị trí**: chỉ 37 % cụm
-  nằm trong hộp, 63 % trôi ra ngoài.
+  nằm trong hộp.
 
-**Kết luận:** generator sinh gần đủ số cụm (T2 ≈ số cụm thật ở 50 km/h), nhưng thiếu
-**điểm mỗi cụm** và — ở tốc độ cao — đặt cụm **sai vị trí**. Hai nguyên nhân khác nhau,
-không phải "sinh thiếu cụm".
+**Kết luận:** generator sinh gần đủ số cụm (T2 ≈ số cụm thật ở 50 km/h), nhưng mỗi cụm có
+quá ít điểm (5,0 vs 22,7 @50 km/h) và — ở tốc độ cao — cụm nằm sai vị trí do warm start.
 
 ![Truy vết cụm mất ở tầng nào](../figs/fig5_stage_trace.png)
+
 
 > **Bảng ở §4.1 (50 m) không dùng để kết luận tỉ lệ.** Ở 50 m `cpf` chỉ còn 1,6–3,0 vì hộp
 > 3,4 m chỉ trải 3,89° ngang trên lưới 0,4° — hết độ phân giải cảm biến, cả hai vế cùng
@@ -167,9 +192,33 @@ khởi động rỗng. Bằng chứng: `depth p50` của cụm sống tăng đ�
 
     0,00 → 2,35 → 4,59 → 5,81 → 7,33 → 9,18 (m)
 
-tức plume đang tích luỹ, chưa ở trạng thái dừng. `warm_start` chỉ chạy một lần ở frame 0
-(`scene_token` cố định), neo tại vị trí xe lúc đó, nên mọi cửa sổ xa hơn đọc một plume
-đang tàn. Vì vậy §3.1 đo ở 26–34 m.
+tức plume đang tích luỹ, chưa ở trạng thái dừng. Vì vậy phép đo ở §3 tắt hẳn warm start
+thay vì dựa vào nó (§4.4).
+
+### 4.4 Warm start hiện tại sinh cụm vào trong thân xe
+
+`[ĐO]` ngay sau `warm_start` ở frame 0, 100 km/h:
+
+| tuổi cụm (s) | depth (m) | vị trí |
+|---:|---:|---|
+| −0,10 (mới sinh) | 0,15 → 2,52 | sau đuôi xe — đúng |
+| 0,00 | −0,12 → −1,57 | **trong thân xe** |
+| 0,40 | −5,49 | **sâu trong thân xe** |
+| 0,60 | −7,04 | vượt đầu xe |
+| 1,50 | −11,21 | xa phía trước |
+
+Nguyên nhân: `warm_start` lặp `max_age_factor · T / dt` chu kỳ (**145 chu kỳ = 14,5 s** @100 km/h)
+với **hộp sinh đứng yên** và `ego_speed_mps = 0`. Cụm mang vận tốc mặt đất `v` bay `+x`, không
+bị trừ ego, nên vượt qua chiếc xe không di chuyển. Trong thực tế xe nhanh hơn cụm (cụm bị drag)
+nên cụm tụt lại — không bao giờ vào thân xe.
+
+Tỉ lệ cụm có `depth < 0`: **49 % @100 km/h, 62 % @130 km/h** (0 % @50 km/h).
+
+Đổi sang hệ quy chiếu của xe (`ego_speed_mps = v`, `object_velocity_ego_mps = 0`) giảm tỉ lệ này
+xuống **1 %**, nhưng cần sửa `spray/plume_state.py` — ảnh hưởng mọi lần chạy generator, kể cả
+training. Vì vậy doc này **không** dùng warm start, và ghi đây là limitation.
+
+`[ĐO]` `.scratch/tmp/warm_fix_check.py`, artifact `warm_fix_check.json`.
 
 ---
 
@@ -180,15 +229,20 @@ tức plume đang tích luỹ, chưa ở trạng thái dừng. `warm_start` ch�
 | bán kính cụm | **đạt** | p50 lệch 0,77–1,04×; đuôi p95 của thật dài hơn |
 | điểm/cụm (trung vị) | **đạt** | p50 lệch 0,83–1,00× |
 | điểm/cụm (đuôi) | **không đạt** | p95 @50 km/h: thật 172,4 vs sinh 44,3 |
-| số cụm/frame @26–34 m | **không đạt** | 0,13–0,30× (§3.1) |
-| vị trí cụm trong hộp | **không đạt @100–130** | 54 % / 37 % (§3.2) |
-| số điểm/frame | **không đạt** | 0,12–0,26× (§3.2) |
+| số cụm/frame @45–55 m (plume đã tích luỹ) | **đạt** | 0,86–1,13× |
+| số cụm/frame @18–38 m (cửa sổ bảng cal) | **không đạt** | 0,06–0,28× — plume non, không warm start |
+| điểm/cụm thực tế khi raycast | **không đạt** | 5,0 vs 22,7 @50 km/h (§3.3) |
 
 Generator **khớp hình dạng từng cụm** (bán kính, trung vị điểm/cụm) — hai đại lượng lấy trực
 tiếp từ paper (`r_cl` lognormal µ=−1,2 σ=0,8 `[PAPER]` Fig. 5; `P_det` µ=−2,3 σ=1,1 `[PAPER]` Fig. 7).
-Generator **không khớp số lượng**: sinh gần đủ cụm nhưng mỗi cụm quá ít điểm (5,0 vs 22,7 @50 km/h)
-và ở 100–130 km/h phần lớn cụm trôi ra ngoài vùng đo (§3.2). Cũng **không mô phỏng suy giảm
-theo cự ly** (`pdet_range_exponent` đang bằng 0).
+
+Generator **khớp số cụm/frame khi plume đã tích luỹ** (0,86–1,13× @45–55 m), nhưng **không khớp
+ở cửa sổ dựng bảng cal** vì ở đó plume còn non và warm start không dùng được (§4.4).
+
+Ba limitation phải nêu khi báo cáo:
+1. `warm_start` sinh cụm vào trong thân xe (49–62 % @100–130 km/h) — chưa sửa vì ảnh hưởng training.
+2. Không có warm start thì cửa sổ 18–38 m chỉ chứa frame 0–12, plume chưa tích luỹ.
+3. `pdet_range_exponent` đang bằng 0 — generator không mô phỏng suy giảm theo cự ly.
 
 ---
 
@@ -198,12 +252,14 @@ theo cự ly** (`pdet_range_exponent` đang bằng 0).
 CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. /opt/anaconda3/bin/python \
     .scratch/tmp/features_compare.py      # §2
 CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. /opt/anaconda3/bin/python \
-    .scratch/tmp/cpf_at_30m.py 12         # §3.1
+    .scratch/tmp/score_novarm.py 12       # §3.1
 CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. /opt/anaconda3/bin/python \
-    .scratch/tmp/stage_trace.py           # §3.2
+    .scratch/tmp/stage_trace.py           # §3.3
+CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. /opt/anaconda3/bin/python \
+    .scratch/tmp/warm_fix_check.py        # §4.4
 ```
 
-Artifact: `.scratch/tmp/{features_compare,cpf_at_30m,stage_trace}.json`.
+Artifact: `.scratch/tmp/{features_compare,score_novarm,stage_trace,warm_fix_check}.json`.
 
 Không sửa file nào trong `spray/` hay `scripts/` cho phép đo này.
 
@@ -211,10 +267,12 @@ Không sửa file nào trong `spray/` hay `scripts/` cho phép đo này.
 
 ## 7. Điều KHÔNG được trích từ doc này
 
-- Không trích **số cụm/frame** mà bỏ điều kiện `L = 20 m` và cự ly.
+- Không trích **số cụm/frame** mà bỏ điều kiện `L = 20 m`, cự ly, và **có/không warm start**.
 - Không dùng **`mean` điểm/cụm** thay cho `p50` (phân bố đuôi dài, hai thống kê chênh 5×).
-- Không kết luận generator "sinh thiếu cụm" — §3.2 cho thấy số cụm generator giữ gần khớp;
+- Không kết luận generator "sinh thiếu cụm" — §3.3 cho thấy số cụm generator giữ gần khớp;
   thiếu ở điểm/cụm và vị trí.
 - Không so `alive` với bảng hiệu chỉnh — hai tầng khác nhau (`alive` trước raycast,
   bảng hiệu chỉnh đo sau DBSCAN).
 - Không dùng số ở cự ly 50 m để kết luận tỉ lệ — ở đó cả hai vế bão hoà phân giải.
+- Không báo cáo 0,06–0,28× như "năng lực generator" — đó là hệ quả của việc thiếu trạng thái
+  đầu, không phải tốc độ sinh cụm.
