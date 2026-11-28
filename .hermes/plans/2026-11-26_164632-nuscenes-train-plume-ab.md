@@ -230,6 +230,7 @@ Kỳ vọng: hai dòng **giống hệt nhau**. Khác ⇒ còn process khác, d�
 | bảng tia SSPP (giữ cho SSPP) | 30 ring · 1.825 cột · 54.750 tia; elev −4,06…+5,60°; bước 0,333° |
 | tia trúng, cụm r=0,3 m `[ĐO]` | 5 m: SSPP **0** vs HDL **85** · 10 m: **0** vs **40** · 20 m: **65** vs **11** |
 | spawnable trong 15 m `[ĐO]` | **89,6 %** (60/67 train) · **95,0 %** (19/20 val) — đúng vùng bảng SSPP mù |
+| lỗi `dt` một bước `[ĐO]` 2026-11-27 | cụm **thưa** còn 0,23× (60 km/h) … 0,51× (130 km/h); KHÔNG phải dày 5×. `substeps=5` khôi phục: 13,0 / 18,0 / 19,0 / 24,2 so target 9 / 18 / 23 / 25 |
 | điểm/frame sau gộp sweep `[ĐO]` | 34.752 × 10 ≈ **347.520**; ~107.140 voxel / 41,9 triệu ô (lấp 0,26 %) |
 ```
 
@@ -268,7 +269,7 @@ khoảng cách   bảng SSPP   bảng HDL-32E
 ```
 
 89,6 % (60/67) frame sinh được bụi trên Mini có `lead_x ≤ 15 m` — đúng vùng SSPP mù.
-Cộng lỗi `dt` (0,5 s vs 0,1 s) thì mật độ sai ~28 lần nếu không sửa cả hai.
+Lỗi `dt` (0,5 s một bước thay vì 5 bước 0,1 s) đi **ngược chiều**: nó làm cụm **thưa** đi còn ~0,2–0,7× tuỳ tốc độ (`[ĐO]`: 60 km/h 0,23×, 130 km/h 0,51×). Hai lỗi **không nhân được** — phải đo lại trên dữ liệu thật sau khi sửa cả hai.
 
 **Bảng SSPP giữ nguyên cho SSPP** — nó bao 97 % của 477.620 điểm thật
 (`Crafter_dynamic` + `Golf_dynamic`). `tests/test_beam_model.py` khoá 30 ring.
@@ -296,75 +297,45 @@ Kỳ vọng: `32 1127`.
 > nó chạy đúng số chu kỳ 0,1 s mà paper định nghĩa, khi caller có frame không phải 0,1 s.
 > Nếu user không đồng ý sửa generator: dùng phương án B ở Task 3b (không sửa `plume.py`).
 
-#### T3. Test đỏ: `substeps` phải nhân đúng số cụm
+#### T3. Test đỏ: `substeps` phải khớp số cụm của paper
+
+> **SỬA 2026-11-27 — bản đầu của task này SAI.** Nó khẳng định `dt=0,5, substeps=1` cho
+> `< 0,5 × target`. Đo thật cho **0,67 ×** ở 100 km/h ⇒ test đó đỏ **ngay cả với code đúng**.
+> Nó cũng để `ego_speed_mps = speed` và dùng `PlumeState()` mặc định (`max_range_m = 50`),
+> nên cụm bay khỏi 50 m và bị `select_alive` loại — phép đo lẫn hai hiệu ứng.
+>
+> **Hướng lỗi đúng (đo 2026-11-27, ego đứng yên, tắt lọc range, 8 s):**
+>
+> ```
+> v(km/h)  target   ĐÚNG dt=0,1×5   LỖI dt=0,5×1   tỉ lệ
+>   60        9          13,0            3,0        0,23×
+>   80       18          18,0           13,0        0,72×
+>  100       23          19,0           12,8        0,67×
+>  130       25          24,2           12,4        0,51×
+> ```
+>
+> Lỗi làm cụm **thưa đi**, không dày lên: `prune` dùng `exp(−dt/T)`
+> (`plume_state.py:566`), nên một bước `dt=0,5` giết cụm với xác suất ~5× lớn hơn.
 
 **Files:** tạo `tests/test_plume_substeps.py`
 
-```python
-"""``inject_plume_stateful`` phải chạy đúng số chu kỳ 0,1 s, không phụ thuộc ``dt``."""
+Dùng nguyên văn test trong brief thi công
+`.scratch/nuscenes-train/issues/03-substeps.md` §"Test phải viết". Bốn điều bắt buộc:
 
-import numpy as np
-import pytest
+1. `ego_speed_mps = 0.0` — cô lập hiệu ứng `dt` khỏi việc cụm bị đẩy ra quá `max_range_m`.
+2. `PlumeState(PlumeStateConfig(min_range_m=0.0, max_range_m=float("inf")))` — default là
+   `2.5 / 50.0` (`plume_state.py:143-144`), và ở 100 km/h cụm tới ~47 m sau 8 s.
+3. `vehicle_class="golf"` — bảng chỉ có `crafter`, `golf`.
+4. So **cùng tổng thời gian**: 16 frame × 0,5 s = 80 frame × 0,1 s = 8 s.
 
-from spray.plume import PlumeConfig, visible_cluster_count_for_speed
-from spray.plume_context import PlumeContext
-from spray.plume_state import PlumeState
+Ba assert, dùng số đo thật:
 
-BOX = np.array([[20.0, 0.0, 0.0, 4.25, 2.02, 1.50, 0.0, 0.0, 0.0]], dtype=np.float32)
+| test | khẳng định |
+|---|---|
+| `test_substeps_recover_the_paper_cycle[60/100/130]` | `dt=0.1, substeps=1` (80 frame) khớp `visible_cluster_count_for_speed` trong `rel=0.35`; `dt=0.1, substeps=5` (16 frame) khớp dòng trên trong `rel=0.20` |
+| `test_single_step_long_frame_thins_out` | `dt=0.5, substeps=1` (16 frame) **< 0,85 ×** `dt=0.1, substeps=1` (80 frame) — chứng minh lỗi cũ làm thưa |
 
-
-def _context(speed_kmh, frame_index):
-    return PlumeContext(
-        scene_token="scene-substeps",
-        frame_index=frame_index,
-        epoch=0,
-        sensor_origin=np.zeros(3, dtype=np.float64),
-        ego_speed_mps=speed_kmh / 3.6,
-        object_speed_mps=speed_kmh / 3.6,
-        wfh_mm=1.0,
-        road_z_m=-0.36,
-    )
-
-
-def _steady_alive(speed_kmh, frame_dt, substeps, frames=40, seed=0):
-    from spray.plume import inject_plume_stateful
-
-    rng_state = PlumeState()
-    clean = np.zeros((10, 5), dtype=np.float32)
-    seen = []
-    for index in range(frames):
-        context = _context(speed_kmh, index)
-        inject_plume_stateful(
-            clean,
-            BOX,
-            context,
-            rng_state,
-            seed=seed,
-            config=PlumeConfig(),
-            dt=frame_dt,
-            substeps=substeps,
-            vehicle_class="golf",
-        )
-        seen.append(len(rng_state.select_alive()))
-    return float(np.mean(seen[-10:]))
-
-
-@pytest.mark.parametrize("speed_kmh", [60.0, 100.0])
-def test_substeps_recover_the_paper_cycle(speed_kmh):
-    target = visible_cluster_count_for_speed(speed_kmh, PlumeConfig(), "golf")
-    assert target > 0
-    one_cycle = _steady_alive(speed_kmh, 0.1, 1)
-    long_frame = _steady_alive(speed_kmh, 0.5, 5)
-    assert one_cycle == pytest.approx(target, rel=0.25)
-    assert long_frame == pytest.approx(one_cycle, rel=0.20)
-
-
-def test_single_step_long_frame_under_spawns():
-    """Chứng minh lỗi cũ: dt=0,5 một bước ⇒ thiếu cụm rất nhiều."""
-    target = visible_cluster_count_for_speed(100.0, PlumeConfig(), "golf")
-    broken = _steady_alive(100.0, 0.5, 1)
-    assert broken < 0.5 * target
-```
+`rel=0.35` rộng có chủ ý: sai lệch lớn nhất đo được là 13,0 vs target 9 (1,44×) ở 60 km/h.
 
 **Chạy:**
 
@@ -373,7 +344,8 @@ PY="CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. /opt/anaconda3/bin/pyth
 $PY -m pytest tests/test_plume_substeps.py -q 2>&1 | tail -5
 ```
 
-Kỳ vọng: **fail** với `TypeError: inject_plume_stateful() got an unexpected keyword argument 'substeps'`.
+Kỳ vọng: **fail** với `TypeError: inject_plume_stateful() got an unexpected keyword
+argument 'substeps'`.
 
 #### T4. Implement `substeps`
 
@@ -1250,7 +1222,8 @@ sạch hơn (biến thiên duy nhất giữa hai arm là *có plume hay không*,
 "plume khác nhau mỗi epoch") và cắt được chi phí raycast khỏi vòng train.
 
 Frame dài hơn 0,1 s (nuScenes keyframe 0,5 s) phải dùng ``substeps=5``: truyền
-``dt=0.5`` một bước làm cụm sống lâu gấp ~5 lần và plume loãng đi tương ứng.
+``dt=0.5`` một bước làm ``prune`` dùng ``exp(−0,5/T)`` ⇒ cụm tan nhanh hơn ~5×
+mỗi bước, nên số cụm sống **thưa** đi còn ~0,2–0,7× tuỳ tốc độ (đo bên dưới).
 """
 
 from __future__ import annotations
@@ -2221,17 +2194,17 @@ $PY -m pytest -q 2>&1 | tail -3
 | mốc | kỳ vọng |
 |---|---|
 | trước khi bắt đầu (`af67bb7`, đã có bảng HDL-32E) | `207 passed` |
-| sau T4 (substeps) | `210 passed` (+3) |
-| sau T6 (box + chọn xe dẫn) | `226 passed` (+16) |
-| sau T8 (PlumeContext nuScenes) | `229 passed` (+3) |
-| sau T10 (cache transform) | `234 passed` (+5) |
-| sau T13 (builder + explain) | `238 passed` (+4) |
-| sau T14b (nối pipeline) | `241 passed` (+3) |
-| sau T16 (pseudo box) | `244 passed` (+3) |
-| sau T18 (folds) | `247 passed` (+3) |
-| sau T19 (ab_config) | `252 passed` (+5) |
-| sau T19b (pipeline clean key) | `255 passed` (+3) |
-| sau T23 (ab_eval) | `260 passed` (+5) |
+| sau T4 (substeps) | `211 passed` (+4) |
+| sau T6 (box + chọn xe dẫn) | `227 passed` (+16) |
+| sau T8 (PlumeContext nuScenes) | `230 passed` (+3) |
+| sau T10 (cache transform) | `235 passed` (+5) |
+| sau T13 (builder + explain) | `239 passed` (+4) |
+| sau T14b (nối pipeline) | `242 passed` (+3) |
+| sau T16 (pseudo box) | `245 passed` (+3) |
+| sau T18 (folds) | `248 passed` (+3) |
+| sau T19 (ab_config) | `253 passed` (+5) |
+| sau T19b (pipeline clean key) | `256 passed` (+3) |
+| sau T23 (ab_eval) | `261 passed` (+5) |
 
 > Số test trong bảng là **kỳ vọng**, không phải ràng buộc: nếu một task viết thêm test thì
 > mốc tăng lên. Điều bắt buộc là **0 failed** và không có `skipped`.
@@ -2265,7 +2238,7 @@ $PY -m pytest tests/test_ab_config.py -q                      # pass
 | R2 | **nuScenes Mini rất nhỏ.** `[ĐO]` 2026-11-27: **10 scene / 404 keyframe / 18.538 annotation**, keyframe cách 0,50 s, **3.531 sweep ở 20 Hz** (8,7 sweep/keyframe). 2.000 bước × batch 2 = 4.000 sample ⇒ **~10 epoch**. | log `AB_INFO n_samples=404 n_scenes=10` | 10 epoch trên 404 frame là **rất dễ overfit**. Mini chỉ đủ **thông luồng**, không kết luận. |
 | R3 | **Plume chỉ phủ một phần frame.** `select_lead_box` trả rỗng khi ego không bám đuôi ô tô, hoặc xe dẫn **quá gần** tới mức slab sinh rơi vào vùng bị lọc. | **ĐÃ ĐO trên Mini**: `with_lead = 71,5 %` nhưng `spawnable (lead_x ≥ 6,49 m) = 21,5 %`; `lead_x` p50 = **3,4 m** (paper: 20 m); ego p50 = 18,4 km/h | `spawnable < 10 %` ⇒ **dừng, báo user**. Trên Mini nó là 21,5 % ⇒ Mini **chỉ để thông luồng**, không kết luận. Phải census lại trên full `v1.0-trainval` trước khi train thật. Chi tiết: `docs/measurements/nuscenes-mini-census.md` |
 | R4 | **`road_z_m` của nuScenes khác SSPP**, plume lơ lửng hoặc chìm. | test T8 chỉ kiểm hằng số truyền vào, không kiểm mặt đường thật | thêm phép đo ở Task 14: in `z − road_z` của điểm plume; p50 phải trong `[0; 1,5] m`. |
-| R6 | **Bảng tia là cảm biến của SSPP, không phải của nuScenes.** `load_beam_table()` = 30 ring trên −4,06…+5,60°; nuScenes dùng HDL-32E = 32 ring trên −30,67…+10,67°. Dùng nhầm thì bụi gần (**89,6 %** frame sinh được) nằm dưới sàn FOV ⇒ **0 tia**, còn bụi xa dày ~6×. Cộng lỗi `dt` ⇒ mật độ sai ~28×. | `points_per_frame` của arm B ≈ arm A; ảnh BEV không thấy bụi ở 5–15 m | **ĐÃ SỬA** (`af67bb7`): `load_nuscenes_beam_table()` + `omega_tia_sr(table)` lấy bước từ bảng. Builder **phải** gọi hàm mới. Chi tiết: `docs/measurements/hdl32e-beam-table.md`. Invariant #4 khoá 30/32 ring |
+| R6 | **Bảng tia là cảm biến của SSPP, không phải của nuScenes.** `load_beam_table()` = 30 ring trên −4,06…+5,60°; nuScenes dùng HDL-32E = 32 ring trên −30,67…+10,67°. Dùng nhầm thì bụi gần (**89,6 %** frame sinh được) nằm dưới sàn FOV ⇒ **0 tia**, còn bụi xa dày ~6×. Lỗi `dt` đi **ngược chiều** (làm thưa 0,2–0,7×), nên hai lỗi không nhân được — phải đo lại. | `points_per_frame` của arm B ≈ arm A; ảnh BEV không thấy bụi ở 5–15 m | **ĐÃ SỬA** (`af67bb7`): `load_nuscenes_beam_table()` + `omega_tia_sr(table)` lấy bước từ bảng. Builder **phải** gọi hàm mới. Chi tiết: `docs/measurements/hdl32e-beam-table.md`. Invariant #4 khoá 30/32 ring |
 | R5 | **Pseudo box dùng cho eval** làm hỏng metric (3D IoU p50 0,872, yaw = 0, itr 2–6). | ai đó bật `--allow-pseudo-eval` cho hàng quyết định | Task 23 assert chặn; hàng pseudo chỉ là hàng phụ, khai riêng. |
 
 ### Đánh đổi đã chọn và vì sao
@@ -2280,9 +2253,12 @@ $PY -m pytest tests/test_ab_config.py -q                      # pass
 
 ### Câu hỏi mở — cần user trả lời
 
-1. **Cho sửa `spray/plume.py` để thêm `substeps` không?** (Task 3/4 vs Task 3b)
-   Plan cũ ghi "không đụng generator". Tôi cho rằng đây là sửa **bộ tích phân**, không phải
-   tham số generator, nhưng đó là quyết định của user.
+1. **Cho sửa `spray/plume.py` để thêm `substeps` không?** — **ĐÃ CHỐT (user, 2026-11-27): CÓ.**
+   Làm **T3 + T4** (thêm `substeps` vào `inject_plume_stateful`), **bỏ T3b** (phương án không
+   sửa generator). Đây là sửa **bộ tích phân** (chia một bước `dt=0,5` thành 5 bước `0,1`),
+   **không** đổi tham số vật lý nào: `MAX_AGE_FACTOR` 12,0, `RADIUS_MAX_M` inf,
+   `RADIUS_SIGMA` 0,8, bảng `_CLUSTER_VISIBLE_BY_SPEED` giữ nguyên.
+   Với SSPP giữ `substeps=1` (timestamps đã đúng).
    **Đã chốt (2026-11-26):** plume chỉ sinh khi có **xe dẫn phía trước là ô tô** (`car`/`truck`)
    trong 50 m và |y| ≤ 5 m — xem §Architecture. Điều này thay cho phương án "phun cho mọi box"
    và tự nó giải quyết vấn đề 10 lớp của nuScenes.
@@ -2308,7 +2284,18 @@ $PY -m pytest tests/test_ab_config.py -q                      # pass
 4. **Ngân sách GPU còn bao nhiêu lượt?** 2000 bước × 2 arm + eval 3 checkpoint trên 207 scene
    là ít nhất 3 lượt kernel. Nếu ít hơn, phải cắt xuống 1 arm đối chứng (bỏ Model 0 khỏi eval
    — sai số đo đã có sẵn từ gate C).
-5. **Một xe dẫn hay mọi xe phía trước?** Plan chốt **một** (xe gần ego nhất) vì: (a) paper A
+5. **Ba scene train không sinh được bụi (0553, 1077, 1100) — giữ hay bỏ?**
+   **ĐÃ CHỐT (user, 2026-11-27): GIỮ.** Lý do: mục tiêu bước này là **thông luồng**, không đo.
+   Frame không có bụi vẫn dạy model nhận cảnh sạch, và giữ đủ 323 frame để số bước khớp
+   (81 bước/epoch @ batch 4). Hệ quả phải khai: arm B chỉ khác arm A ở **20,7 %** frame
+   (67/323), nên đừng ngạc nhiên nếu `Δ` nhỏ.
+
+6. **Config riêng hay sửa `nuscenes/default.yaml`?**
+   **ĐÃ CHỐT (user, 2026-11-27): VIẾT RIÊNG** `configs/nuscenes/det/transfusion/secfpn/lidar/mini_lidar.yaml`.
+   Lý do: SSPP và nuScenes train không giẫm lên nhau; `nuscenes/default.yaml` đang phục vụ
+   dây đầy đủ (camera + map + ObjectPaste) và phải giữ nguyên làm mẫu.
+
+7. **Một xe dẫn hay mọi xe phía trước?** Plan chốt **một** (xe gần ego nhất) vì: (a) paper A
    đo một xe; (b) chọn nhiều xe thì chi phí tăng tuyến tính và mật độ plume vượt xa dữ liệu
    thật (A3-V đã đo: following đậm 2,7–4,6× ở 80–110 km/h khi chỉ một nguồn). Nếu census T11
    cho thấy `with_lead` thấp dưới 25 %, phương án nới là **thêm xe dẫn thứ hai cùng làn**
