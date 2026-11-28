@@ -53,12 +53,25 @@ hỏng âm thầm:
 `RandomFlip3D.__call__` (`transforms_3d.py:256`) chỉ flip `data["points"]` và
 `data["gt_bboxes_3d"]`. Nó **không** biết `points_clean` tồn tại.
 
-⇒ Chèn ngay **sau `LoadAnnotations3D`, trước `GlobalRotScaleTrans`** (index 4,
-tức giữa `ObjectPaste` và `ImageAug3D`). Như vậy plume là một phần của
+⇒ Chèn ngay **sau `LoadAnnotations3D`** (index 3, tức plume thành index 4, nằm
+giữa `LoadAnnotations3D` và `ObjectPaste`). Như vậy plume là một phần của
 `points` và chịu **mọi** phép biến đổi hình học như khung điểm thật — đúng
 vật lý.
 
 `PLUME_ANCHOR = "LoadAnnotations3D"` (chèn sau bước này).
+
+> **Vị trí tương đối với `ObjectPaste` — ghi để khỏi nhầm:** chèn sau
+> `LoadAnnotations3D` đặt plume **trước** `ObjectPaste`. Trace `Lidar` đặt
+> `gt_paste_stop_epoch: 15`
+> (`configs/nuscenes/det/transfusion/secfpn/lidar/default.yaml:5`, override
+> giá trị `-1` của base), nên `ObjectPaste` **chạy thật** ở epoch 0–14 và gọi
+> `remove_points_in_boxes(points, sampled_gt_bboxes_3d)` — tức nó xoá điểm
+> **có cả plume** trong vùng box vừa paste (xe nhân tạo đè lên plume là hợp lý,
+> vì box đó che khuất). Chấp nhận được, nhưng **phải khai trong báo cáo**.
+>
+> Nếu đặt plume **sau** `ObjectPaste`, plume không bị xoá nhưng cũng không
+> được xử lý — và nó sẽ nằm trong box nhân tạo. Trước là lựa chọn đúng hơn.
+
 
 > **Kiểm được bằng số:** sau `RandomFlip3D`, nếu plume bị flip cùng points thì
 > `PointsRangeFilter` cắt nó như cắt điểm thật. Nếu không, plume nằm ngoài
