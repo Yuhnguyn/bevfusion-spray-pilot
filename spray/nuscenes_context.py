@@ -234,6 +234,33 @@ def generator_vehicle_class(gt_name: str, default: str = "crafter") -> str:
     return VEHICLE_CLASS_BY_NAME.get(str(gt_name).lower(), default)
 
 
+def scene_token_for(info: dict, scene_map: dict | None = None) -> str:
+    """Scene token của một info nuScenes, hoặc raise nếu không suy được.
+
+    ``nuscenes_infos_*.pkl`` do ``tools/create_data.py`` sinh ra KHÔNG chứa
+    ``scene_token`` — vendor converter chỉ dùng nó làm biến cục bộ
+    (``nuscenes_converter.py:138``) rồi bỏ. Không được lặng lẽ rơi về ``token``:
+    mỗi frame sẽ thành một scene riêng, ``PlumeState`` reset mỗi frame, mật độ
+    plume sụp mà không có lỗi nào.
+
+    ``scene_map`` (dict ``token -> scene_token``) vá phần thiếu mà không phải
+    sửa vendor converter.
+    """
+    scene_token = info.get("scene_token")
+    if scene_token:
+        return str(scene_token)
+    token = info.get("token")
+    if scene_map is not None and token is not None:
+        mapped = scene_map.get(token)
+        if mapped:
+            return str(mapped)
+    raise KeyError(
+        f"info {token!r} has no 'scene_token'. nuScenes infos from the "
+        "vendor converter omit it; regenerate with the scene token attached, or "
+        "pass --scene-map <pkl> mapping token -> scene_token"
+    )
+
+
 def build_nuscenes_context(
     info: dict,
     *,
@@ -241,6 +268,7 @@ def build_nuscenes_context(
     epoch: int = 0,
     road_z_m: float,
     base_seed: int = 0,
+    scene_token: str | None = None,
 ) -> tuple[PlumeContext, np.ndarray, str]:
     """Assemble ``(context, boxes, vehicle_class)`` for one nuScenes frame.
 
@@ -254,8 +282,14 @@ def build_nuscenes_context(
 
     ``road_z_m`` is a parameter because the road plane differs per dataset and
     per area; ``wfh_mm`` is sampled per scene by ``sample_wfh_mm``.
+
+    ``scene_token`` may be passed explicitly (resolved from ``--scene-map`` by
+    the cache builder); otherwise it is read from ``info`` via
+    :func:`scene_token_for`, which raises instead of falling back to the frame
+    token.
     """
-    scene_token = info["scene_token"] if info.get("scene_token") else info["scene"]
+    if scene_token is None:
+        scene_token = scene_token_for(info)
     speed_kmh = sample_augmented_speed_kmh(scene_token, epoch, base_seed)
     speed_mps = speed_kmh / 3.6
 

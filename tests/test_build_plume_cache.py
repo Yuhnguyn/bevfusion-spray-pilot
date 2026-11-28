@@ -119,3 +119,131 @@ def test_unknown_box_convention_raises():
             substeps=5,
             box_convention="foo",
         )
+
+
+# ---------------------------------------------------------------------------
+# Ticket 11 — infos nuScenes thật: scene token, scene map, frame_index thứ tự
+# ---------------------------------------------------------------------------
+
+
+def _nuscenes_info(token, *, scene=None, timestamp=0, with_lead=True):
+    """Info đúng các field ``tools/create_data.py`` sinh ra (KHÔNG scene_token)."""
+    x = 15.0 if with_lead else -12.0
+    info = {
+        "lidar_path": f"/tmp/{token}.bin",
+        "token": token,
+        "sweeps": [],
+        "cams": {},
+        "lidar2ego_translation": [0.0, 0.0, 1.84],
+        "lidar2ego_rotation": [1.0, 0.0, 0.0, 0.0],
+        "ego2global_translation": [0.0, 0.0, 0.0],
+        "ego2global_rotation": [1.0, 0.0, 0.0, 0.0],
+        "timestamp": timestamp,
+        "location": "boston-seaport",
+        "gt_boxes": np.array([[x, 0.0, 0.9, 1.9, 4.6, 1.75, 0.0]], np.float32),
+        "gt_names": np.array(["car"]),
+        "gt_velocity": np.array([[10.0, 0.0]], np.float32),
+    }
+    if scene is not None:
+        info["scene_token"] = scene
+    return info
+
+
+def test_nuscenes_info_without_scene_token_raises_clearly():
+    from spray.nuscenes_context import scene_token_for
+
+    info = _nuscenes_info("abc123")
+
+    with pytest.raises(KeyError) as error:
+        scene_token_for(info)
+
+    message = str(error.value)
+    assert "scene_token" in message
+    assert "--scene-map" in message
+
+
+def test_scene_map_supplies_the_missing_scene_token():
+    from spray.nuscenes_context import scene_token_for
+
+    info = _nuscenes_info("abc123")
+
+    assert scene_token_for(info, {"abc123": "scene-xyz"}) == "scene-xyz"
+
+
+def test_frame_index_follows_temporal_order_within_a_scene(monkeypatch):
+    import scripts.build_plume_cache as build_plume_cache
+
+    seen = {}
+    real = build_plume_cache.build_nuscenes_context
+
+    def capture(info, *, frame_index, **kwargs):
+        seen[info["token"]] = frame_index
+        return real(info, frame_index=frame_index, **kwargs)
+
+    monkeypatch.setattr(build_plume_cache, "build_nuscenes_context", capture)
+    infos = [
+        _nuscenes_info("t0", scene="scene-1", timestamp=0),
+        _nuscenes_info("t1", scene="scene-1", timestamp=500_000),
+    ]
+
+    build_cache(
+        _FakeDataset(infos, np.zeros((50, 5), np.float32)),
+        road_z_m=-1.84,
+        substeps=5,
+        base_seed=0,
+    )
+
+    assert seen == {"t0": 0, "t1": 1}
+
+
+def test_frame_index_reaches_the_context():
+    from spray.nuscenes_context import build_nuscenes_context
+
+    info = _nuscenes_info("t0", scene="scene-1")
+
+    context, _, _ = build_nuscenes_context(info, frame_index=1, road_z_m=-1.84)
+
+    assert context.frame_index == 1
+
+
+def test_two_frames_of_one_scene_share_the_state(monkeypatch):
+    import scripts.build_plume_cache as build_plume_cache
+
+    snapshots = []
+    real = build_plume_cache.inject_plume_stateful
+
+    def capture(points, boxes, context, state, **kwargs):
+        result = real(points, boxes, context, state, **kwargs)
+        snapshots.append(
+            (context.scene_token, [id(cluster) for cluster in state.all_alive()])
+        )
+        return result
+
+    monkeypatch.setattr(build_plume_cache, "inject_plume_stateful", capture)
+    infos = [
+        _nuscenes_info("t0", timestamp=0),
+        _nuscenes_info("t1", timestamp=500_000),
+        _nuscenes_info("t2", timestamp=1_000_000),
+    ]
+
+    build_cache(
+        _FakeDataset(infos, np.zeros((50, 5), np.float32)),
+        road_z_m=-1.84,
+        substeps=5,
+        base_seed=0,
+        scene_map={"t0": "scene-A", "t1": "scene-A", "t2": "scene-A"},
+    )
+
+    assert [scene for scene, _ in snapshots] == ["scene-A"] * 3
+    frame_one = set(snapshots[1][1])
+    frame_two = set(snapshots[2][1])
+    assert frame_one and frame_two
+    assert frame_one & frame_two, "state was reset between frames of one scene"
+
+
+def test_sspp_path_is_unchanged():
+    from scripts.build_plume_cache import _sspp_scene_key
+
+    info = {"scene": "s1", "group": "G", "token": "t1"}
+
+    assert _sspp_scene_key(info) == "G/s1"

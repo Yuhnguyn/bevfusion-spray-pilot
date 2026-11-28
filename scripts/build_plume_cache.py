@@ -62,6 +62,7 @@ from spray.nuscenes_context import (  # noqa: E402
     explain_lead_selection,
     generator_vehicle_class,
     nuscenes_boxes_to_plume,
+    scene_token_for,
     select_lead_box,
 )
 from spray.plume import PlumeConfig, inject_plume_stateful  # noqa: E402
@@ -116,20 +117,30 @@ def _sspp_vehicle_class(info: dict, plume_classes=SSPP_PLUME_CLASSES) -> str:
     return generator_vehicle_class(str(names[matches[0]]))
 
 
-def _scene_token(info: dict) -> str:
-    """Khoá scene dùng cho cả thứ tự lẫn reset state.
+def _sspp_scene_key(info: dict) -> str:
+    """Khoá scene cho SSPP: ``"<group>/<scene>"``, trùng ``rel_scene``.
 
-    Phải khớp ``PlumeContext.scene_token``: nuScenes có ``scene_token``; SSPP chỉ
-    có ``scene`` + ``group``, nên ghép lại thành ``"<group>/<scene>"`` — trùng
-    ``rel_scene`` mà ``spray/sspp_adapter.py`` dùng.
+    ``spray/sspp_adapter.py`` đặt ``scene`` = tên scene và ``group`` = thư mục
+    nhóm, nên ghép lại đúng khoá mà ``PlumeContext`` của SSPP dùng.
     """
-    scene = info.get("scene_token") or info.get("scene")
+    scene = info.get("scene")
     if not scene:
         return str(info["token"]).rsplit("/", 1)[0]
     group = info.get("group")
     if group and "/" not in str(scene):
         return f"{group}/{scene}"
     return str(scene)
+
+
+# Tên cũ, giữ để lệnh kiểm chứng của ticket vẫn import được.
+_scene_token = _sspp_scene_key
+
+
+def _scene_key(info: dict, box_convention: str, scene_map=None) -> str:
+    """Khoá scene theo quy ước box: nuScenes lấy ``scene_token``, SSPP ghép chuỗi."""
+    if box_convention == "sspp":
+        return _sspp_scene_key(info)
+    return scene_token_for(info, scene_map)
 
 
 def _frame_index(info: dict) -> int:
@@ -153,7 +164,7 @@ def _sspp_context(
     thật của SSPP: tốc độ vật thể từ cột 7 của ``gt_boxes``, tốc độ ego từ
     ``ego_speed_kmh`` (giống ``scripts/smoke_sspp_paperpath.py:build_context``).
     """
-    scene_token = _scene_token(info)
+    scene_token = _sspp_scene_key(info)
     boxes = np.asarray(
         info.get("gt_boxes", np.zeros((0, SSPP_BOX_DIM), np.float32)), np.float32
     ).reshape(-1, SSPP_BOX_DIM)
@@ -205,6 +216,7 @@ def build_cache(
     frames_per_scene: int = 0,
     base_seed: int = 0,
     box_convention: str = "nuscenes",
+    scene_map=None,
     config=None,
 ) -> dict:
     """Sinh plume cho mọi frame của ``dataset`` và trả ``tokens/offsets/points``.
@@ -214,6 +226,11 @@ def build_cache(
     Thứ tự xử lý là thời gian **trong từng scene**; chỉ có **một** ``PlumeState``
     xuyên suốt (**nó tự reset khi ``scene_token`` đổi** — xem docstring module).
     ``frames_per_scene > 0`` cắt bớt số frame mỗi scene (giữ frame sớm nhất).
+
+    ``scene_map`` (dict ``token -> scene_token``) vá ``scene_token`` thiếu trong
+    infos nuScenes do vendor converter sinh ra; ``scene_token_for`` raise nếu
+    vẫn không suy được. ``frame_index`` của nuScenes là **số thứ tự thời gian
+    trong scene**, không phải ``token``.
 
     Frame không có xe dẫn vẫn có entry rỗng ``(0, 5)`` trong cache: dataloader
     tra token nào cũng phải thấy, kể cả khi frame đó không có plume.
@@ -230,22 +247,29 @@ def build_cache(
 
     order = sorted(
         range(len(dataset.infos)),
-        key=lambda i: (_scene_token(dataset.infos[i]), dataset.infos[i]["timestamp"]),
+        key=lambda i: (
+            _scene_key(dataset.infos[i], box_convention, scene_map),
+            dataset.infos[i]["timestamp"],
+        ),
     )
     if frames_per_scene > 0:
         seen: dict[str, int] = {}
         limited = []
         for position in order:
-            key = _scene_token(dataset.infos[position])
+            key = _scene_key(dataset.infos[position], box_convention, scene_map)
             if seen.get(key, 0) >= frames_per_scene:
                 continue
             seen[key] = seen.get(key, 0) + 1
             limited.append(position)
         order = limited
 
+    frame_ordinal: dict[str, int] = {}
     for position in order:
         info = dataset.infos[position]
         token = str(info["token"])
+        scene_key = _scene_key(info, box_convention, scene_map)
+        ordinal = frame_ordinal.get(scene_key, 0)
+        frame_ordinal[scene_key] = ordinal + 1
         points = np.asarray(dataset.load_points(info), dtype=np.float32)
 
         counts = explain_lead_selection(_census_boxes(info, box_convention))
@@ -261,10 +285,11 @@ def build_cache(
         else:
             context, boxes, vehicle_class = build_nuscenes_context(
                 info,
-                frame_index=_frame_index(info),
+                frame_index=ordinal,
                 epoch=0,
                 road_z_m=road_z_m,
                 base_seed=base_seed,
+                scene_token=scene_key,
             )
 
         if boxes.shape[0] == 0:
@@ -353,6 +378,12 @@ def _main(argv=None) -> int:
         "--box-convention", choices=BOX_CONVENTIONS, default="nuscenes"
     )
     parser.add_argument(
+        "--scene-map",
+        default=None,
+        help="pickle dict token -> scene_token, vá scene_token thiếu trong infos "
+        "nuScenes do vendor converter sinh ra",
+    )
+    parser.add_argument(
         "--limit", type=int, default=0, help="chỉ xử lý N info đầu tiên (0 = tất cả)"
     )
     args = parser.parse_args(argv)
@@ -362,6 +393,11 @@ def _main(argv=None) -> int:
     if args.limit > 0:
         infos = infos[: args.limit]
 
+    scene_map = None
+    if args.scene_map:
+        with open(args.scene_map, "rb") as handle:
+            scene_map = pickle.load(handle)
+
     dataset = _InfoDataset(infos, args.dataset_root, args.box_convention)
     cache = build_cache(
         dataset,
@@ -369,6 +405,7 @@ def _main(argv=None) -> int:
         substeps=args.substeps,
         base_seed=args.base_seed,
         box_convention=args.box_convention,
+        scene_map=scene_map,
     )
     write_cache(cache, args.out)
 
