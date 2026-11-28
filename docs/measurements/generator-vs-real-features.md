@@ -48,6 +48,10 @@ Thật có những cụm rất lớn mà generator không tạo được.
 
 `[ĐO]` 2026-11-28, `scripts` đo trong `.scratch/tmp/features_compare.py`.
 
+![Bán kính và số điểm mỗi cụm](../figs/fig1_features.png)
+
+![Phân bố điểm/cụm — đuôi p95 là chỗ generator thiếu](../figs/fig2_distribution.png)
+
 ---
 
 ## 3. Số cụm/frame — cự ly 50 m
@@ -63,6 +67,8 @@ plume đã phát triển — vế thật vì bag bắt đầu khi xe đã chạy
 | 130 | 3,04 | 25 | 2,12 | 24 | 0–6 | **0,70×** |
 
 12 seed. Cửa sổ `45–55 m`, hộp và lát như §1. `[ĐO]` `.scratch/tmp/cpf_at_50m.py`.
+
+![Số cụm/frame ở 50 m và tỉ lệ](../figs/fig3_cpf_50m.png)
 
 Generator khớp trong dải **0,70–1,31×** — cùng bậc với độ bất định định nghĩa vùng mà
 `docs/measurements/roadspray-static-clusters-by-speed.md` §6 đã ghi (±30–40 %).
@@ -87,6 +93,8 @@ cho một frame đơn lẻ.
 Nếu plume tự hết thì bin cuối phải thưa. Nó dày nhất nghĩa là plume còn tiếp tục ra ngoài
 20 m và bị cắt ngang. **Hệ quả:** ở 100 và 130 km/h, giá trị **tuyệt đối** của số cụm là
 chặn dưới. Tỉ lệ `sinh/thật` vẫn dùng được vì hai vế bị cắt y hệt nhau.
+
+![Mật độ cụm theo độ sâu — cam là bin chạm biên hộp](../figs/fig4_rho_depth.png)
 
 Ở 50 km/h không bị cắt: plume tan hết ở 5,3 m, hộp 20 m dư.
 
