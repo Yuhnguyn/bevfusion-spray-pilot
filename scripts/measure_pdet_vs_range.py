@@ -174,6 +174,16 @@ FIXED_RADIUS_M = 0.31
 # tính bằng **cùng** bảng tia + cùng luật bán kính đó, nếu không thì hai vế của
 # phép chia ``n / n_max`` không còn là "số tia cắt quả cầu" nữa.
 GEN_RADIUS_MEDIAN_M = 0.31
+# ⚠️ BA HẰNG SỐ DƯỚI ĐÂY ĐÃ LỖI THỜI so với ``spray/plume_state.py`` (2026-11-28).
+# Ticket 02b (commit ``a0be065``) đưa generator về đúng paper Fig. 5:
+#     RADIUS_SIGMA  = 0.8        (không phải 0.72)
+#     RADIUS_MAX_M  = float("inf")   (không phải trần 4,0 m)
+#     RADIUS_MEDIAN_M = 0.3012   (= e^−1,2, không phải 0.31 làm tròn)
+# Giữ nguyên số cũ ở đây vì phép đo ``b`` trong ``docs/measurements/pdet-vs-range.md``
+# được fit với phân bố cũ — sửa số sẽ làm doc và script không còn tái lập được nhau.
+# Hệ quả phải khai khi trích dẫn: ``b = +0,222`` là số của **generator 2026-11-19**;
+# với σ=0,8 đuôi nặng hơn 17 % (xem §4.1 của doc) nên ``b`` đo lại sẽ khác.
+# Muốn đo lại theo generator hiện tại: đổi 3 số này, chạy lại cả hai mode, ghi doc mới.
 GEN_RADIUS_SIGMA = 0.72
 GEN_RADIUS_MAX_M = 4.0
 # Trung bình ``n_max`` theo phân bố bán kính (không chỉ tại median): generator

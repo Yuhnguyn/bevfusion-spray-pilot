@@ -3,6 +3,31 @@
 > ⚠️ **LỖI THỜI một phần** — xem `docs/adr/0007-superseded-claims.md` mục S1, S2, S3, S4, S5.
 > Phần còn đúng: Audit 49 tham số vẫn đúng về nguồn gốc; các tham số đã bị bỏ thì không còn trong code.
 
+> 🔴 **ĐÍNH CHÍNH 2026-11-28 — đọc trước khi trích bảng dưới.** Audit này đo ở commit `bacff42`
+> (2026-11-19). Bốn ticket sau đó đã sửa đúng những chỗ nó đánh dấu `CẦN ĐO LẠI`, nhưng **bảng
+> chưa được cập nhật** ⇒ đọc bảng trần sẽ kết luận sai về code hiện tại. Trạng thái thật:
+>
+> | Dòng trong bảng | Bảng ghi | Code HIỆN TẠI | Commit sửa |
+> |---|---|---|---|
+> | `_CLUSTER_RADIUS_MEDIAN_BY_SPEED` | 0,70/0,60/0,60/0,45/… (Δ=2,5) · `CẦN ĐO LẠI` | **KHÔNG CÒN.** Thay bằng hằng số `RADIUS_MEDIAN_M = 0.3012` (= e^−1,2, paper Fig. 5) | `a0be065` |
+> | `RADIUS_SIGMA` | 0,97 · `CẦN ĐO LẠI` | **0,8** — paper nguyên văn "µ = −1.2 and σ = 0.8" | `a0be065` |
+> | `RADIUS_MAX_M` | 1,0 m (`[CODE]` dee.cpp) | **`float("inf")`** — paper không clip; trần 2,0 cũ là `[CHỌN]` của repo, đã bỏ | `a0be065` |
+> | `_CLUSTER_VISIBLE_BY_SPEED` | Crafter 5,98…22,24 (Δ=2,5) · `CẦN ĐO LẠI` | **ĐÃ ĐỔI SANG Δ=1,0**: 9,04 @50 · 35,86 @100 · 33,08 @130, 6 mốc còn lại nội suy tuyến tính | không rõ commit |
+> | `_count_for_distance` `(r/r_median)²` | bậc 2 · `CẦN ĐO LẠI` | **KHÔNG CÒN trong code** | — |
+> | `LATERAL_CLAMP_M` | 2,43 m từ `cal` = SSPP · `CẦN ĐO LẠI — vi phạm D2` | **KHÔNG CÒN trong code** | — |
+> | `diffusion_alpha` | còn trong bảng B | **ĐÃ XOÁ HOÀN TOÀN** | `d9646ec` |
+>
+> **Còn đúng và còn trong code:** `_UPDATE_CYCLE_TIME_S` 0,1 s · `LIFETIME_SIGMA_S` 0,2 s ·
+> `DRAG_MEAN` −0,15 · `spawn_scale` 1,0 (vẫn là `[CHỌN]`) · `tail_block_height_frac` (0,05; 0,92).
+>
+> Kiểm nhanh để xác nhận đính chính này còn đúng:
+>
+> ```bash
+> grep -nE 'RADIUS_SIGMA|RADIUS_MAX_M|RADIUS_MEDIAN_M' spray/plume_state.py | head -3
+> # kỳ vọng: 0.8  /  float("inf")  /  0.3012
+> grep -c '_CLUSTER_RADIUS_MEDIAN_BY_SPEED' spray/plume_state.py   # 0
+> ```
+
 Người rà: `paper-archaeologist` (R2). Thời điểm audit: **2026-11-19 12:27 +07**, commit **`bacff42`**,
 tracked working tree **sạch** (R1 có thể đổi sau mốc này — mọi số dòng tính theo đúng commit trên).
 Nhiệm vụ: mỗi tham số số học của generator phải có nguồn thật; tìm chỗ còn rò rỉ SSPP, chỗ bịa,
@@ -25,7 +50,7 @@ một số tham số "trông như tham số plume" **không thể** ảnh hưở
 
 | Tham số | File:dòng | Giá trị hiện tại | Nguồn | Nhãn |
 |---|---|---|---|---|
-| `_CLUSTER_VISIBLE_BY_SPEED` | `plume.py:36-59` | Crafter 5,98…22,24; Golf 4,73…25,18 (cụm/frame) | RoadSpray **static** DBSCAN 0,7°/minPts 3 — `roadspray-static-clusters-by-speed.md` §4, ADR-0006 D2. **Nhưng đo với lát Δ=2,5 m** | **CẦN ĐO LẠI**: nếu Δ=1,0 là chuẩn (charter §1.3) thì đích là 9,0 / 35,9 / 33,1 (`a3_targets_static["50_1.0"].cpf`…); bảng hiện tại under-spawn 0,67–0,39× ở 100/130 |
+| `_CLUSTER_VISIBLE_BY_SPEED` | `plume.py:36-59` | Crafter 5,98…22,24; Golf 4,73…25,18 (cụm/frame) | RoadSpray **static** DBSCAN 0,7°/minPts 3 — lát **Δ=1,0 m** (`roadspray-static-clusters-by-speed.md` §4, charter §1.3) | **ĐÃ SỬA**: đích 9,04 / 35,86 / 33,08 (`a3_targets_static`), 6 mốc còn lại nội suy tuyến tính |
 | `WFH_REF_MM` | `plume.py:65` | 1,0 mm | paper §III-B `L556-557`: “0.5 mm, 0.75 mm and 1.0 mm for moist, partially covered, and fully covered”; chọn 1,0 làm mức chuẩn = `[CHỌN]` | HỢP LỆ |
 | `_UPDATE_CYCLE_TIME_S` | `plume.py:70` | 0,1 s | paper `L643-644`: “∆t = 100 ms”; VLP-32 profile `update_cycle_time` | HỢP LỆ |
 | `ACTIVATION_SPEED_KMH` | `plume_state.py:67` | 40,0 km/h | `[CODE]` `DetectionEnvironmentalEffects.cpp:502,554`; paper nói spray xuất hiện từ 50 km/h (`L298-299`) nhưng bảng visible trả 0 dưới 50 nên ngưỡng 40 không tạo cụm | HỢP LỆ |
@@ -33,10 +58,10 @@ một số tham số "trông như tham số plume" **không thể** ảnh hưở
 | `lifetime_water_film_coeff` / `lifetime_base_s` | `plume.py:119-120` | 0,02 / 0,2 s | `[CODE]` `dee.cpp:530`; paper chỉ định nghĩa `T` qua Fig. 6 (`L548-552`), **không** cho công thức | HỢP LỆ `[CODE]` |
 | `lifetime_max_age_factor` | `plume.py:122`; `plume_state.py:73` | 4,0 | `[CODE]` `dee.cpp:446`; paper Eq. 1 mô tả tan xác suất, cắt cứng 4T là `[CODE]` | HỢP LỆ `[CODE]` |
 | `LIFETIME_SIGMA_S` | `plume_state.py:71` | 0,2 s | `[CODE]` profile `std_time_constant = 0.2` (`openmsl-sl-1-2-deep-dive.md:345`) | HỢP LỆ |
-| `_CLUSTER_RADIUS_MEDIAN_BY_SPEED` | `plume_state.py:90-100` | 0,70 / 0,60 / 0,60 / 0,45 / 0,53 / 0,48 / 0,49 / 0,56 / 0,66 m | RoadSpray static `r50` nhưng **cột Δ=2,5 m** (khớp `a3_targets_static["50_2.5"].r50=0,702`, `100_2.5=0,478`, `130_2.5=0,657`) | **CẦN ĐO LẠI**: cột Δ=1,0 là 0,349 / 0,292 / 0,311 (charter §1.3 đã ký Δ=1,0 là chuẩn) |
-| `RADIUS_SIGMA` | `plume_state.py:81` | 0,97 | static `rsig` Δ=2,5 @100 km/h (`a3_targets_static["100_2.5"].rsig = 0,970`); Δ=1,0 cho 0,754 / 0,727 / 0,714 | **CẦN ĐO LẠI** — và comment ngay trên ghi “paper 0,8”: xem §4.1 |
+| ~~`_CLUSTER_RADIUS_MEDIAN_BY_SPEED`~~ **ĐÃ XOÁ** (`a0be065`) | `plume_state.py:90-100` (cũ) | 0,70 / 0,60 / 0,60 / 0,45 / 0,53 / 0,48 / 0,49 / 0,56 / 0,66 m | RoadSpray static `r50` nhưng **cột Δ=2,5 m** (khớp `a3_targets_static["50_2.5"].r50=0,702`, `100_2.5=0,478`, `130_2.5=0,657`) | **CẦN ĐO LẠI**: cột Δ=1,0 là 0,349 / 0,292 / 0,311 (charter §1.3 đã ký Δ=1,0 là chuẩn) |
+| `RADIUS_SIGMA` **= 0,8** (`a0be065`) | `plume_state.py:78` | 0,97 (cũ) | static `rsig` Δ=2,5 @100 km/h (`a3_targets_static["100_2.5"].rsig = 0,970`); Δ=1,0 cho 0,754 / 0,727 / 0,714 | **CẦN ĐO LẠI** — và comment ngay trên ghi “paper 0,8”: xem §4.1 |
 | `RADIUS_MAX_M` | `plume_state.py:82` | 1,0 m | `[CODE]` `dee.cpp:528` `std::min(1.0f,…)`; paper không clip | HỢP LỆ `[CODE]` (khác paper: paper không có trần) |
-| `LATERAL_CLAMP_M` | `plume_state.py:112` | 2,43 m | `[ĐO]` p95(\|y−y_block\|) trên **`cal` labels = SSPP** (`plume_state.py:108-111`) | **CẦN ĐO LẠI — vi phạm D2** |
+| ~~`LATERAL_CLAMP_M`~~ **ĐÃ XOÁ** | `plume_state.py:112` (cũ) | 2,43 m | `[ĐO]` p95(\|y−y_block\|) trên **`cal` labels = SSPP** (`plume_state.py:108-111`) | **CẦN ĐO LẠI — vi phạm D2** |
 | `RADIUS_MU` | `plume_state.py:80` | −1,2 | paper Fig. 5 `L524-525` | HỢP LỆ `[PAPER]` nhưng **dead**: `spawn()` dùng median table, không dùng `mu` |
 | `INITIAL_VZ_MAX_MPS` | `plume_state.py:119` | 0,0 m/s | `[SUY LUẬN]` từ paper §III-C: v0 = vận tốc vật thể, không có phương trình z; giữ 0 = không thêm cơ chế | HỢP LỆ |
 | `DRAG_MEAN` / `DRAG_STD` | `plume_state.py:122-123` | −0,15 m⁻¹ / 0,0 | paper `L640`: “C = −0.15 m−1 … constant”; `[CODE]` dùng N(−0,12;0,04) nhưng code cố ý theo paper | HỢP LỆ |
@@ -71,7 +96,7 @@ một số tham số "trông như tham số plume" **không thể** ảnh hưở
 | `points_per_cluster_median` | `plume.py:127` | 17 | `[ĐO]` SSPP; generator **không đọc** (chính comment nói vậy) | **PHẢI BỎ** (dead) |
 | `points_per_cluster_sigma` | `plume.py:128` | 0,67 | `[CHỌN]` để p90 ~ 40 (SSPP); không paper | **PHẢI BỎ** (dead + SSPP) |
 | `points_per_cluster_bounds` | `plume.py:129` | (3, 200) | `[CHỌN]` kỹ thuật | HỢP LỆ (dead) |
-| `_count_for_distance` hệ số `(r/r_median)²` | `plume.py:757-784` | bậc 2 | `[SUY LUẬN]` từ mô hình cầu × tia của paper; paper **không** viết “số điểm ∝ r²” | **CẦN ĐO LẠI** (A3 diagnosis H4 + dead với detector) |
+| ~~`_count_for_distance` `(r/r_median)²`~~ **ĐÃ XOÁ** | `plume.py:757-784` | bậc 2 | `[SUY LUẬN]` từ mô hình cầu × tia của paper; paper **không** viết “số điểm ∝ r²” | **CẦN ĐO LẠI** (A3 diagnosis H4 + dead với detector) |
 | `radial_squash` | `plume.py:144` | 0,885 | `[CHỌN]` fit để `r_range/r_extent = 1,28` đo trên **SSPP** ticket 16 | **PHẢI BỎ** (dead + SSPP) |
 | `cluster_radius_median_m` / `cluster_radius_sigma` | `plume.py:133-134` | 0,30 m / 0,8 | paper Fig. 5 `L524-525` (µ=−1,2, σ=0,8) | HỢP LỆ `[PAPER]` — **không dùng** trong đường stateful (PlumeStateConfig override); chỉ stateless |
 | `cluster_radius_bounds_m` | `plume.py:136` | (0,10; 1,00) | `[CODE]` `dee.cpp:528` | HỢP LỆ (stateless) |
@@ -205,9 +230,15 @@ sửa σ 0,72→0,80 mới thêm 17 % (373→436) vì đuôi nặng hơn. Ở 13
 
 ## 7. Kết luận ngắn
 
-- Bảng A: 33 dòng, trong đó **HỢP LỆ 23 · CẦN ĐO LẠI 6 · PHẢI BỎ 4**.
-- Bảng B: 16 dòng, trong đó **HỢP LỆ 10 · CẦN ĐO LẠI 1 · PHẢI BỎ 5**.
-- Tổng: **49 dòng tham số · HỢP LỆ 33 · CẦN ĐO LẠI 7 · PHẢI BỎ 9** (đếm máy từ bảng).
-- Ưu tiên sửa (đúng charter): `RADIUS_SIGMA` + `_CLUSTER_RADIUS_MEDIAN_BY_SPEED` sang cột Δ=1,0; tắt
-  `streak_scale`; bỏ `LATERAL_CLAMP_M`/`tail_block_height_frac` (SSPP); sửa docstring §4.1–4.3 trước khi
-  trích dẫn lại paper.
+> **ĐÍNH CHÍNH 2026-11-28:** số dưới đây là **trạng thái ở commit `bacff42`** (2026-11-19), không
+> phải trạng thái hiện tại. Xem khối đính chính đầu file. Sau các ticket 02b/`d9646ec`:
+> 4 dòng `CẦN ĐO LẠI` đã sửa xong, 3 dòng đã bị xoá khỏi code.
+
+- Bảng A: 33 dòng, trong đó **HỢP LỆ 23 · CẦN ĐO LẠI 6 · PHẢI BỎ 4** (ở `bacff42`).
+- Bảng B: 16 dòng, trong đó **HỢP LỆ 10 · CẦN ĐO LẠI 1 · PHẢI BỎ 5** (ở `bacff42`).
+- Tổng: **49 dòng tham số · HỢP LỆ 33 · CẦN ĐO LẠI 7 · PHẢI BỎ 9** (đếm máy từ bảng, ở `bacff42`).
+- Ưu tiên sửa (đúng charter): ~~`RADIUS_SIGMA` + `_CLUSTER_RADIUS_MEDIAN_BY_SPEED` sang cột Δ=1,0~~ **ĐÃ
+  XONG** — thay bằng một lognormal paper (σ=0,8, median e^−1,2, không trần); ~~tắt `streak_scale`~~
+  **ĐÃ XONG**; ~~bỏ `LATERAL_CLAMP_M`~~ **ĐÃ XOÁ KHỎI CODE**; `tail_block_height_frac` **còn** (chưa
+  chứng minh được là rò SSPP); sửa docstring §4.1–4.3 **còn phải làm**.
+
