@@ -314,6 +314,7 @@ def inject_plume_stateful(
     token: str = "",
     config: PlumeConfig | None = None,
     dt: float = _UPDATE_CYCLE_TIME_S,
+    substeps: int = 1,
     wet_ground: WetGroundConfig | None = None,
     vehicle_class: str = "crafter",
     sample_water_film: bool = True,
@@ -335,6 +336,10 @@ def inject_plume_stateful(
     - Mức ẩm: ``water_film_mm`` khác ``None`` ⇒ dùng số đó, không lấy mẫu;
       ngược lại ``sample_water_film`` ⇒ lấy mẫu theo scene [PAPER §V]; tắt ⇒ giữ
       ``wfh_mm`` của caller.
+    - ``substeps``: số chu kỳ ``dt`` gộp trong một lần gọi. ``dt`` là độ dài
+      **một** chu kỳ; tổng thời gian là ``dt * substeps``. Frame 0,1 s (SSPP)
+      dùng ``substeps = 1``; keyframe 0,5 s (nuScenes) dùng ``dt = 0.1,
+      substeps = 5``. Không đổi mô hình — chỉ chạy đúng số chu kỳ.
 
     Box theo quy ước adapter (``spray/sspp_adapter.py:117,141``): ``box[2]`` là
     **đáy** box (không phải tâm), ``box[3]`` dài dọc yaw, ``box[4]`` rộng ngang
@@ -363,11 +368,6 @@ def inject_plume_stateful(
     rng = _rng(seed, token or context.scene_token)
     stats = PlumeStats()
 
-    state.advance(
-        dt, ego_velocity=np.array([context.ego_speed_mps, 0.0, 0.0])
-    )
-    expired = state.prune(dt=dt, rng=rng)
-
     # [PAPER §V] mức ẩm: ``water_film_mm`` khác ``None`` ⇒ dùng số đó (đường tái
     # lập số cũ, vd 1.0), không lấy mẫu. Ngược lại ``sample_water_film`` ⇒ lấy mẫu
     # theo SCENE (không theo frame) — xem sample_wfh_mm. Tắt ⇒ giữ ``wfh_mm`` của
@@ -383,42 +383,64 @@ def inject_plume_stateful(
     else:
         wfh_marker = f"caller={context.wfh_mm:g}"
 
+    steps = max(1, int(substeps))
     spawned = 0
     assumed = False
-    for index, box in enumerate(box_arr):
-        if not np.isfinite(box[:7]).all():
-            continue
-        if not _in_range(box[:3], cfg.point_cloud_range):
-            continue
-
-        # 9 cột theo spray/sspp_adapter.py:117,141: box[2] = ĐÁY box (không phải
-        # tâm), box[3] = dài (dọc yaw), box[4] = rộng (ngang yaw), box[5] = cao.
-        x, y, z = (float(value) for value in box[:3])
-        length, _, _, yaw = (float(value) for value in box[3:7])
-        # Khối sinh = slab |v|·Δt ngay sau đuôi xe (SPAWN_BOX_* ở đầu module).
-        forward = np.array([np.cos(yaw), np.sin(yaw), 0.0],
-                           dtype=np.float64)
-        rear = np.array([x, y, z], dtype=np.float64) - forward * (length / 2.0)
-        slab_length = abs(float(context.object_speed_mps)) * dt
-        center = np.array(
-            [
-                rear[0] - forward[0] * slab_length / 2.0,
-                rear[1] - forward[1] * slab_length / 2.0,
-                float(context.road_z_m) + SPAWN_BOX_HEIGHT_M / 2.0,
-            ],
-            dtype=np.float64,
+    expired = 0
+    for step in range(steps):
+        state.advance(
+            dt, ego_velocity=np.array([context.ego_speed_mps, 0.0, 0.0])
         )
-        extents = np.array(
-            [
-                slab_length / 2.0,
-                SPAWN_BOX_WIDTH_M / 2.0,
-                SPAWN_BOX_HEIGHT_M / 2.0,
-            ],
-            dtype=np.float64,
-        )
+        expired += state.prune(dt=dt, rng=rng)
 
-        if state.needs_warm_start(context.scene_token):
-            state.warm_start(
+        # Mỗi bước đều sinh: ``steps`` bước × ``rate`` credit = ``rate × steps``
+        # credit cho một frame, đúng bằng ``rate`` của ``steps`` chu kỳ 0,1 s.
+        # ([ĐO] 2026-11-27: 16 call × substeps=5 sinh 157 cụm; 80 call ×
+        # substeps=1 sinh 144 — cùng 8 s, chênh do cộng dồn phần lẻ.)
+        for index, box in enumerate(box_arr):
+            if not np.isfinite(box[:7]).all():
+                continue
+            if not _in_range(box[:3], cfg.point_cloud_range):
+                continue
+
+            # 9 cột theo spray/sspp_adapter.py:117,141: box[2] = ĐÁY box (không phải
+            # tâm), box[3] = dài (dọc yaw), box[4] = rộng (ngang yaw), box[5] = cao.
+            x, y, z = (float(value) for value in box[:3])
+            length, _, _, yaw = (float(value) for value in box[3:7])
+            # Khối sinh = slab |v|·Δt ngay sau đuôi xe (SPAWN_BOX_* ở đầu module).
+            forward = np.array([np.cos(yaw), np.sin(yaw), 0.0],
+                               dtype=np.float64)
+            rear = np.array([x, y, z], dtype=np.float64) - forward * (length / 2.0)
+            slab_length = abs(float(context.object_speed_mps)) * dt
+            center = np.array(
+                [
+                    rear[0] - forward[0] * slab_length / 2.0,
+                    rear[1] - forward[1] * slab_length / 2.0,
+                    float(context.road_z_m) + SPAWN_BOX_HEIGHT_M / 2.0,
+                ],
+                dtype=np.float64,
+            )
+            extents = np.array(
+                [
+                    slab_length / 2.0,
+                    SPAWN_BOX_WIDTH_M / 2.0,
+                    SPAWN_BOX_HEIGHT_M / 2.0,
+                ],
+                dtype=np.float64,
+            )
+
+            if state.needs_warm_start(context.scene_token):
+                state.warm_start(
+                    context,
+                    object_id=index,
+                    rng=rng,
+                    dt=dt,
+                    center=center,
+                    extents=extents,
+                    vehicle_class=vehicle_class,
+                    direction=np.array([np.cos(yaw), np.sin(yaw), 0.0]),
+                )
+            created = state.spawn(
                 context,
                 object_id=index,
                 rng=rng,
@@ -428,23 +450,13 @@ def inject_plume_stateful(
                 vehicle_class=vehicle_class,
                 direction=np.array([np.cos(yaw), np.sin(yaw), 0.0]),
             )
-        created = state.spawn(
-            context,
-            object_id=index,
-            rng=rng,
-            dt=dt,
-            center=center,
-            extents=extents,
-            vehicle_class=vehicle_class,
-            direction=np.array([np.cos(yaw), np.sin(yaw), 0.0]),
-        )
-        if created:
-            stats.eligible_boxes += 1
-            stats.clusters_spawned += len(created)
-            spawned += len(created)
-            assumed = assumed or any(
-                cluster.velocity_assumed for cluster in created
-            )
+            if created:
+                stats.eligible_boxes += 1
+                stats.clusters_spawned += len(created)
+                spawned += len(created)
+                assumed = assumed or any(
+                    cluster.velocity_assumed for cluster in created
+                )
 
     stats.clusters = len(state.select_alive())
     if wet_stats is not None:
@@ -455,6 +467,7 @@ def inject_plume_stateful(
         "PLUME_STATE "
         f"scene={token or context.scene_token} "
         f"frame={context.frame_index} "
+        f"substeps={steps} "
         f"spawned={spawned} "
         f"alive={state.counters.alive} "
         f"expired={expired} "
