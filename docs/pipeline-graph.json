@@ -1,7 +1,7 @@
 {
   "title": "Pipeline spray — graph tương tác",
   "generated_from": "docs/pipeline-map.md",
-  "width": 1356,
+  "width": 1576,
   "height": 642,
   "groups": [
     {
@@ -31,6 +31,13 @@
       "color": "#a3752c",
       "soft": "#f6efe2",
       "note": ""
+    },
+    {
+      "id": "store",
+      "title": "Kho cụm",
+      "color": "#7a6a9b",
+      "soft": "#f0edf6",
+      "note": "Global vector: dict[(scene_token, object_id)] -> [SprayCluster]. Reset khi sang cảnh mới; chỉ sống trong RAM của PlumeTransform._state."
     },
     {
       "id": "raycast",
@@ -79,12 +86,19 @@
     {
       "x": 910,
       "y": 24,
+      "title": "Kho cụm",
+      "color": "#7a6a9b",
+      "count": 1
+    },
+    {
+      "x": 1130,
+      "y": 24,
       "title": "Raycast",
       "color": "#6b5b95",
       "count": 7
     },
     {
-      "x": 1130,
+      "x": 1350,
       "y": 24,
       "title": "Ghép ra",
       "color": "#b05c42",
@@ -284,16 +298,14 @@
       "group": "entry",
       "description": "Điểm vào: kiểm tra points/boxes/plume_context, chạy generator rồi raycast, ghép points_out.",
       "file": "spray/plume_transform.py",
-      "start_line": 85,
-      "end_line": 152,
-      "editor_link": "../spray/plume_transform.py#L85",
+      "start_line": 87,
+      "end_line": 154,
+      "editor_link": "../spray/plume_transform.py#L87",
       "highlight_lines": [
-        85,
-        101,
-        102,
+        87,
         103,
-        118,
-        119,
+        104,
+        105,
         120,
         121,
         122,
@@ -302,16 +314,18 @@
         125,
         126,
         127,
-        130,
-        131,
+        128,
+        129,
         132,
         133,
         134,
         135,
         136,
+        137,
         138,
-        139,
-        140
+        140,
+        141,
+        142
       ],
       "formulas": [],
       "color": "#126782",
@@ -728,7 +742,7 @@
       ],
       "color": "#6b5b95",
       "soft": "#efecf6",
-      "x": 910,
+      "x": 1130,
       "y": 74.0
     },
     {
@@ -738,19 +752,19 @@
       "group": "raycast",
       "description": "Đổi lưới góc thành cặp mảng elevation/azimuth phẳng (azimuth-major).",
       "file": "spray/beam_model.py",
-      "start_line": 75,
-      "end_line": 103,
-      "editor_link": "../spray/beam_model.py#L75",
+      "start_line": 124,
+      "end_line": 152,
+      "editor_link": "../spray/beam_model.py#L124",
       "highlight_lines": [
-        75,
-        89,
-        98,
-        102
+        124,
+        138,
+        147,
+        151
       ],
       "formulas": [],
       "color": "#6b5b95",
       "soft": "#efecf6",
-      "x": 910,
+      "x": 1130,
       "y": 138.0
     },
     {
@@ -792,7 +806,7 @@
       "formulas": [],
       "color": "#6b5b95",
       "soft": "#efecf6",
-      "x": 910,
+      "x": 1130,
       "y": 202.0
     },
     {
@@ -827,7 +841,7 @@
       "formulas": [],
       "color": "#6b5b95",
       "soft": "#efecf6",
-      "x": 910,
+      "x": 1130,
       "y": 266.0
     },
     {
@@ -837,23 +851,23 @@
       "group": "raycast",
       "description": "Giải phương trình bậc hai tia–cầu, trả khoảng cách vào/ra; tia chỉ ra khỏi cầu thì bỏ.",
       "file": "spray/beam_model.py",
-      "start_line": 157,
-      "end_line": 194,
-      "editor_link": "../spray/beam_model.py#L157",
+      "start_line": 215,
+      "end_line": 252,
+      "editor_link": "../spray/beam_model.py#L215",
       "highlight_lines": [
-        157,
-        160,
-        161,
-        162,
-        163,
-        164,
-        165,
-        166,
-        182,
-        184,
-        185,
-        187,
-        188
+        215,
+        218,
+        219,
+        220,
+        221,
+        222,
+        223,
+        224,
+        240,
+        242,
+        243,
+        245,
+        246
       ],
       "formulas": [
         {
@@ -863,7 +877,7 @@
       ],
       "color": "#6b5b95",
       "soft": "#efecf6",
-      "x": 910,
+      "x": 1130,
       "y": 330.0
     },
     {
@@ -915,7 +929,7 @@
       "formulas": [],
       "color": "#6b5b95",
       "soft": "#efecf6",
-      "x": 910,
+      "x": 1130,
       "y": 394.0
     },
     {
@@ -925,26 +939,26 @@
       "group": "raycast",
       "description": "Dựng lưới tia đều (30 ring) từ FOV đo được; không còn file YAML.",
       "file": "spray/beam_model.py",
-      "start_line": 55,
-      "end_line": 72,
-      "editor_link": "../spray/beam_model.py#L55",
+      "start_line": 68,
+      "end_line": 85,
+      "editor_link": "../spray/beam_model.py#L68",
       "highlight_lines": [
-        55,
-        61,
-        62,
-        63,
-        64,
-        65,
-        66,
-        69,
-        70,
-        71,
-        72
+        68,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        82,
+        83,
+        84,
+        85
       ],
       "formulas": [],
       "color": "#6b5b95",
       "soft": "#efecf6",
-      "x": 910,
+      "x": 1130,
       "y": 458.0
     },
     {
@@ -969,7 +983,7 @@
       "formulas": [],
       "color": "#b05c42",
       "soft": "#f8ece7",
-      "x": 1130,
+      "x": 1350,
       "y": 234.0
     },
     {
@@ -1005,8 +1019,36 @@
       ],
       "color": "#b05c42",
       "soft": "#f8ece7",
-      "x": 1130,
+      "x": 1350,
       "y": 298.0
+    },
+    {
+      "id": "PlumeState._clusters",
+      "label": "_clusters",
+      "owner": "PlumeState",
+      "group": "store",
+      "description": "Global vector giữ cụm sống qua frame: dict[(scene_token, object_id)] -> [SprayCluster]. ghi ở spawn, cập nhật ở advance, xoá ở prune, đọc ở select_alive. Không ghi ra đĩa.",
+      "file": "spray/plume_state.py",
+      "start_line": 291,
+      "end_line": 300,
+      "editor_link": "../spray/plume_state.py#L291",
+      "highlight_lines": [
+        291,
+        292,
+        293,
+        294,
+        295,
+        296,
+        297,
+        298,
+        299,
+        300
+      ],
+      "formulas": [],
+      "color": "#7a6a9b",
+      "soft": "#f0edf6",
+      "x": 910,
+      "y": 266.0
     }
   ],
   "edges": [
@@ -1033,23 +1075,23 @@
     },
     {
       "source": "PlumeTransform.__call__",
-      "target": "load_beam_table",
-      "kind": "call",
-      "path": "M 446 289 L 454 289 Q 462 289 462 297 L 462 536 Q 462 548 474 548 L 886 548 Q 898 548 898 536 L 898 489 Q 898 481 906 481 L 914 481",
+      "target": "PlumeState._clusters",
+      "kind": "retain",
+      "path": "M 446 289 L 454 289 Q 462 289 462 297 L 462 536 Q 462 548 474 548 L 886 548 Q 898 548 898 536 L 898 297 Q 898 289 906 289 L 914 289",
       "source_group": "entry"
     },
     {
       "source": "PlumeTransform.__call__",
       "target": "raycast_frame",
       "kind": "call",
-      "path": "M 446 289 L 454 289 Q 462 289 462 297 L 462 550 Q 462 562 474 562 L 886 562 Q 898 562 898 550 L 898 105 Q 898 97 906 97 L 914 97",
+      "path": "M 446 289 L 454 289 Q 462 289 462 297 L 462 550 Q 462 562 474 562 L 1106 562 Q 1118 562 1118 550 L 1118 105 Q 1118 97 1126 97 L 1134 97",
       "source_group": "entry"
     },
     {
       "source": "PlumeTransform.__call__",
       "target": "PlumeState.select_alive",
       "kind": "call",
-      "path": "M 446 289 L 454 289 Q 462 289 462 297 L 462 564 Q 462 576 474 576 L 1106 576 Q 1118 576 1118 564 L 1118 265 Q 1118 257 1126 257 L 1134 257",
+      "path": "M 446 289 L 454 289 Q 462 289 462 297 L 462 564 Q 462 576 474 576 L 1326 576 Q 1338 576 1338 564 L 1338 265 Q 1338 257 1346 257 L 1354 257",
       "source_group": "entry"
     },
     {
@@ -1123,10 +1165,17 @@
       "source_group": "cycle"
     },
     {
+      "source": "PlumeState.spawn",
+      "target": "PlumeState._clusters",
+      "kind": "call",
+      "path": "M 666.0 289.0 C 684.0 289.0, 896.0 289.0, 914.0 289.0",
+      "source_group": "cycle"
+    },
+    {
       "source": "inject_plume_stateful",
       "target": "PlumeState.select_alive",
       "kind": "call",
-      "path": "M 666 97 L 674 97 Q 682 97 682 105 L 682 578 Q 682 590 694 590 L 1106 590 Q 1118 590 1118 578 L 1118 265 Q 1118 257 1126 257 L 1134 257",
+      "path": "M 666 97 L 674 97 Q 682 97 682 105 L 682 578 Q 682 590 694 590 L 1326 590 Q 1338 590 1338 578 L 1338 265 Q 1338 257 1346 257 L 1354 257",
       "source_group": "cycle"
     },
     {
@@ -1137,52 +1186,73 @@
       "source_group": "drift"
     },
     {
+      "source": "PlumeState.advance",
+      "target": "PlumeState._clusters",
+      "kind": "call",
+      "path": "M 886.0 225.0 C 904.0 225.0, 896.0 289.0, 914.0 289.0",
+      "source_group": "drift"
+    },
+    {
+      "source": "PlumeState.prune",
+      "target": "PlumeState._clusters",
+      "kind": "call",
+      "path": "M 886.0 289.0 C 904.0 289.0, 896.0 289.0, 914.0 289.0",
+      "source_group": "drift"
+    },
+    {
+      "source": "PlumeState._clusters",
+      "target": "PlumeState.select_alive",
+      "kind": "call",
+      "path": "M 1106.0 289.0 C 1124.0 289.0, 1336.0 257.0, 1354.0 257.0",
+      "source_group": "store"
+    },
+    {
       "source": "_collect_hits",
       "target": "ray_sphere_intersect",
       "kind": "call",
-      "path": "M 1104.0 289.0 C 1111.0 289.0, 1111.0 353.0, 1104.0 353.0",
+      "path": "M 1324.0 289.0 C 1331.0 289.0, 1331.0 353.0, 1324.0 353.0",
       "source_group": "raycast"
     },
     {
       "source": "raycast_frame",
       "target": "RaycastConfig",
       "kind": "call",
-      "path": "M 1104.0 97.0 C 1111.0 97.0, 1111.0 225.0, 1104.0 225.0",
+      "path": "M 1324.0 97.0 C 1331.0 97.0, 1331.0 225.0, 1324.0 225.0",
       "source_group": "raycast"
     },
     {
       "source": "raycast_frame",
       "target": "_collect_hits",
       "kind": "call",
-      "path": "M 1104.0 97.0 C 1116.0 97.0, 1116.0 289.0, 1104.0 289.0",
+      "path": "M 1324.0 97.0 C 1336.0 97.0, 1336.0 289.0, 1324.0 289.0",
       "source_group": "raycast"
     },
     {
       "source": "raycast_frame",
       "target": "_keep_strongest_per_beam",
       "kind": "call",
-      "path": "M 1104.0 97.0 C 1121.0 97.0, 1121.0 417.0, 1104.0 417.0",
+      "path": "M 1324.0 97.0 C 1341.0 97.0, 1341.0 417.0, 1324.0 417.0",
       "source_group": "raycast"
     },
     {
       "source": "raycast_frame",
       "target": "build_beams",
       "kind": "call",
-      "path": "M 1104.0 97.0 C 1126.0 97.0, 1126.0 161.0, 1104.0 161.0",
+      "path": "M 1324.0 97.0 C 1346.0 97.0, 1346.0 161.0, 1324.0 161.0",
       "source_group": "raycast"
     },
     {
       "source": "raycast_frame",
       "target": "merge",
       "kind": "flow",
-      "path": "M 1106.0 97.0 C 1124.0 97.0, 1116.0 321.0, 1134.0 321.0",
+      "path": "M 1326.0 97.0 C 1344.0 97.0, 1336.0 321.0, 1354.0 321.0",
       "source_group": "raycast"
     },
     {
       "source": "PlumeState.select_alive",
       "target": "merge",
       "kind": "flow",
-      "path": "M 1324.0 257.0 C 1331.0 257.0, 1331.0 321.0, 1324.0 321.0",
+      "path": "M 1544.0 257.0 C 1551.0 257.0, 1551.0 321.0, 1544.0 321.0",
       "source_group": "output"
     }
   ],
@@ -1231,9 +1301,9 @@
     },
     "PlumeTransform.__call__": {
       "file": "spray/plume_transform.py",
-      "start_line": 85,
-      "end_line": 152,
-      "code": "    def __call__(self, results: dict) -> dict:\n        points_obj = results[\"points\"]\n        points = _tensor(points_obj)\n        boxes_obj = results.get(\"gt_bboxes_3d\")\n        boxes = _tensor(boxes_obj) if boxes_obj is not None else np.empty((0, 9))\n        metadata = results.get(\"metadata\") or {}\n        token = str(metadata.get(\"token\", results.get(\"token\", \"\")))\n        seed = int(metadata.get(\"seed\", results.get(\"seed\", self.seed)))\n\n        if not self.enabled:\n            results[\"points_clean\"] = _like(points_obj, points.copy())\n            results[\"spray_stats\"] = asdict(PlumeStats())\n            return results\n\n        context = results.get(\"plume_context\")\n        if context is None:\n            raise RuntimeError(\n                \"PlumeTransform requires plume_context; enable SprayContextTransform\"\n            )\n        if not isinstance(context, PlumeContext):\n            raise TypeError(\n                \"results['plume_context'] must be a PlumeContext, got \"\n                f\"{type(context).__name__}\"\n            )\n        seed = seed_for(\n            context.scene_token, context.frame_index, context.epoch, self.seed\n        )\n\n        state = results.get(\"plume_state\")\n        if state is None:\n            if self._state is None:\n                self._state = PlumeState()\n            state = self._state\n        result = inject_plume_stateful(\n            points,\n            boxes,\n            context,\n            state,\n            seed=seed,\n            token=token,\n            config=self.config,\n            wet_ground=self.wet_ground,\n        )\n\n        clean = result.points_clean\n        raycast = raycast_frame(\n            clean,\n            state.select_alive(),\n            table=load_beam_table(),\n            road_z_m=context.road_z_m,\n            rng=np.random.default_rng(seed),\n        )\n\n        augmented = np.concatenate(\n            [raycast.real_points, raycast.detections], axis=0\n        ).astype(points.dtype, copy=False)\n        results[\"points\"] = _like(points_obj, augmented)\n        results[\"points_clean\"] = _like(points_obj, result.points_clean)\n        stats = (\n            asdict(result.stats) if is_dataclass(result.stats) else dict(result.stats)\n        )\n        stats[\"det\"] = int(raycast.stats.det)\n        stats[\"beams_hit\"] = int(raycast.stats.beams_hit)\n        stats[\"att_m_total\"] = float(raycast.stats.att_m_total)\n        stats[\"att_real_points\"] = int(raycast.stats.att_real_points)\n        stats[\"injected\"] = int(raycast.stats.det)\n        results[\"spray_stats\"] = stats\n        return results"
+      "start_line": 87,
+      "end_line": 154,
+      "code": "    def __call__(self, results: dict) -> dict:\n        points_obj = results[\"points\"]\n        points = _tensor(points_obj)\n        boxes_obj = results.get(\"gt_bboxes_3d\")\n        boxes = _tensor(boxes_obj) if boxes_obj is not None else np.empty((0, 9))\n        metadata = results.get(\"metadata\") or {}\n        token = str(metadata.get(\"token\", results.get(\"token\", \"\")))\n        seed = int(metadata.get(\"seed\", results.get(\"seed\", self.seed)))\n\n        if not self.enabled:\n            results[\"points_clean\"] = _like(points_obj, points.copy())\n            results[\"spray_stats\"] = asdict(PlumeStats())\n            return results\n\n        context = results.get(\"plume_context\")\n        if context is None:\n            raise RuntimeError(\n                \"PlumeTransform requires plume_context; enable SprayContextTransform\"\n            )\n        if not isinstance(context, PlumeContext):\n            raise TypeError(\n                \"results['plume_context'] must be a PlumeContext, got \"\n                f\"{type(context).__name__}\"\n            )\n        seed = seed_for(\n            context.scene_token, context.frame_index, context.epoch, self.seed\n        )\n\n        state = results.get(\"plume_state\")\n        if state is None:\n            if self._state is None:\n                self._state = PlumeState()\n            state = self._state\n        result = inject_plume_stateful(\n            points,\n            boxes,\n            context,\n            state,\n            seed=seed,\n            token=token,\n            config=self.config,\n            wet_ground=self.wet_ground,\n        )\n\n        clean = result.points_clean\n        raycast = raycast_frame(\n            clean,\n            state.select_alive(),\n            table=self.beam_table,\n            road_z_m=context.road_z_m,\n            rng=np.random.default_rng(seed),\n        )\n\n        augmented = np.concatenate(\n            [raycast.real_points, raycast.detections], axis=0\n        ).astype(points.dtype, copy=False)\n        results[\"points\"] = _like(points_obj, augmented)\n        results[\"points_clean\"] = _like(points_obj, result.points_clean)\n        stats = (\n            asdict(result.stats) if is_dataclass(result.stats) else dict(result.stats)\n        )\n        stats[\"det\"] = int(raycast.stats.det)\n        stats[\"beams_hit\"] = int(raycast.stats.beams_hit)\n        stats[\"att_m_total\"] = float(raycast.stats.att_m_total)\n        stats[\"att_real_points\"] = int(raycast.stats.att_real_points)\n        stats[\"injected\"] = int(raycast.stats.det)\n        results[\"spray_stats\"] = stats\n        return results"
     },
     "inject_plume_stateful": {
       "file": "spray/plume.py",
@@ -1303,8 +1373,8 @@
     },
     "build_beams": {
       "file": "spray/beam_model.py",
-      "start_line": 75,
-      "end_line": 103,
+      "start_line": 124,
+      "end_line": 152,
       "code": "def build_beams(\n    table: BeamTable,\n    azimuth_range_deg: tuple[float, float] = (0.0, 360.0),\n) -> tuple[np.ndarray, np.ndarray]:\n    \"\"\"Build the discrete beam grid, flattened to one pair of 1-D arrays.\n\n    The full scan has ``M = len(elevation_deg)`` elevations and\n    ``N = round(360 / azimuth_step_deg)`` equally spaced azimuths, ordered\n    azimuth-major, so ``elev_out[k]`` and ``az_out[k]`` describe the same beam.\n    ``azimuth_range_deg`` keeps only the grid columns inside ``[start, stop)``,\n    for partial-scan callers; the default returns the whole circle.\n    \"\"\"\n    elevation = np.asarray(table.elevation_deg, dtype=np.float64)\n    step = float(table.azimuth_step_deg)\n    n_azimuth = int(round(360.0 / step))\n\n    start, stop = (float(value) for value in azimuth_range_deg)\n    if not 0.0 <= start < stop <= 360.0:\n        raise BeamTableError(\n            f\"azimuth_range_deg must satisfy 0 <= start < stop <= 360, \"\n            f\"got ({start}, {stop})\"\n        )\n\n    azimuth = np.arange(n_azimuth, dtype=np.float64) * step\n    if start != 0.0 or stop != 360.0:\n        azimuth = azimuth[(azimuth >= start) & (azimuth < stop)]\n\n    elevation_grid, azimuth_grid = np.meshgrid(elevation, azimuth)\n    return elevation_grid.ravel(), azimuth_grid.ravel()"
     },
     "RaycastConfig": {
@@ -1321,8 +1391,8 @@
     },
     "ray_sphere_intersect": {
       "file": "spray/beam_model.py",
-      "start_line": 157,
-      "end_line": 194,
+      "start_line": 215,
+      "end_line": 252,
       "code": "def ray_sphere_intersect(\n    dirs: np.ndarray, center: np.ndarray, radius: float\n) -> tuple[np.ndarray, np.ndarray]:\n    \"\"\"Intersect rays from the origin with one sphere, vectorised.\n\n    With ``a = d·d``, ``b = -2 c·d`` and ``c0 = c·c - r²``, the roots are\n    ``t = (-b ∓ sqrt(b² - 4 a c0)) / (2a)``. ``t0`` and ``t1`` are ``nan`` when\n    the discriminant is negative or when the near root is not in front of the\n    origin (``t0 <= 0``); a ray that only exits the sphere is not counted.\n    \"\"\"\n    directions = np.asarray(dirs, dtype=np.float64)\n    if directions.ndim != 2 or directions.shape[1] != 3:\n        raise ValueError(\n            f\"dirs must have shape (K, 3), got {directions.shape}\"\n        )\n    sphere_center = np.asarray(center, dtype=np.float64).ravel()\n    if sphere_center.shape != (3,):\n        raise ValueError(\n            f\"center must have shape (3,), got {sphere_center.shape}\"\n        )\n    r = float(radius)\n\n    a = np.einsum(\"ij,ij->i\", directions, directions)\n    b = -2.0 * (directions @ sphere_center)\n    c = float(sphere_center @ sphere_center) - r * r\n    discriminant = b * b - 4.0 * a * c\n\n    hit = (discriminant >= 0.0) & (a > 0.0)\n    root = np.sqrt(np.where(hit, discriminant, 0.0))\n    denominator = np.where(hit, 2.0 * a, 1.0)\n    t0 = np.where(hit, (-b - root) / denominator, np.nan)\n    t1 = np.where(hit, (-b + root) / denominator, np.nan)\n\n    in_front = hit & (t0 > 0.0)\n    return (\n        np.where(in_front, t0, np.nan),\n        np.where(in_front, t1, np.nan),\n    )"
     },
     "_keep_strongest_per_beam": {
@@ -1333,8 +1403,8 @@
     },
     "load_beam_table": {
       "file": "spray/beam_model.py",
-      "start_line": 55,
-      "end_line": 72,
+      "start_line": 68,
+      "end_line": 85,
       "code": "def load_beam_table() -> BeamTable:\n    \"\"\"Lưới đều trên FOV đo được — 30 ring.\n\n    Elevation chạy từ ``ELEVATION_MIN_DEG`` theo bước ``ELEVATION_STEP_DEG``\n    trong khi vẫn nằm trong ``ELEVATION_MAX_DEG``. Không còn file YAML nào.\n    \"\"\"\n    elevation = np.arange(\n        ELEVATION_MIN_DEG,\n        ELEVATION_MAX_DEG,\n        ELEVATION_STEP_DEG,\n        dtype=np.float64,\n    )\n    if elevation.size == 0 or not np.isfinite(elevation).all():\n        raise BeamTableError(\"uniform elevation grid is empty or non-finite\")\n    return BeamTable(\n        elevation_deg=tuple(float(value) for value in elevation),\n        azimuth_step_deg=AZIMUTH_STEP_DEG,\n    )"
     },
     "PlumeState.select_alive": {
@@ -1347,7 +1417,13 @@
       "file": "spray/plume_transform.py",
       "start_line": 129,
       "end_line": 141,
-      "code": "        clean = result.points_clean\n        raycast = raycast_frame(\n            clean,\n            state.select_alive(),\n            table=load_beam_table(),\n            road_z_m=context.road_z_m,\n            rng=np.random.default_rng(seed),\n        )\n\n        augmented = np.concatenate(\n            [raycast.real_points, raycast.detections], axis=0\n        ).astype(points.dtype, copy=False)\n        results[\"points\"] = _like(points_obj, augmented)"
+      "code": "        )\n\n        clean = result.points_clean\n        raycast = raycast_frame(\n            clean,\n            state.select_alive(),\n            table=self.beam_table,\n            road_z_m=context.road_z_m,\n            rng=np.random.default_rng(seed),\n        )\n\n        augmented = np.concatenate(\n            [raycast.real_points, raycast.detections], axis=0"
+    },
+    "PlumeState._clusters": {
+      "file": "spray/plume_state.py",
+      "start_line": 291,
+      "end_line": 300,
+      "code": "    def __init__(self, config: PlumeStateConfig | None = None) -> None:\n        self._config = config or PlumeStateConfig()\n        self._clusters: dict[tuple[str, int], list[SprayCluster]] = {}\n        self._spawn_credit: dict[tuple[str, int], float] = {}\n        self._scene_token: str | None = None\n        self._next_cluster_id = 0\n        self._counters = PlumeCounters()\n        # RNG dự phòng cho `prune()` khi caller gọi trực tiếp không truyền rng\n        # (paper Eq. 1 có thinning xác suất). Seed cố định ⇒ tái lập được.\n        self._rng = np.random.default_rng(0)"
     }
   },
   "formulas": [
