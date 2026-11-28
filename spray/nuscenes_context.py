@@ -53,6 +53,9 @@ VEHICLE_CLASS_BY_NAME: dict[str, str] = {
     "truck": "crafter",  # xe tải — gần VW Crafter
 }
 
+# Số cột box theo quy ước generator — xem ``docs/pipeline-map.md``.
+PLUME_BOX_DIM = 9  # [x, y, z_đáy, dài, rộng, cao, yaw, vx, vy]
+
 
 def nuscenes_boxes_to_plume(
     gt_boxes,
@@ -166,6 +169,39 @@ def select_lead_box(
     if index is None:
         return np.zeros((0, 9), dtype=np.float32)
     return arr[index : index + 1].copy()
+
+
+def explain_lead_selection(
+    boxes: np.ndarray,
+    *,
+    max_range_m: float = 50.0,
+    max_lateral_m: float = 5.0,
+    ahead_only: bool = True,
+) -> dict[str, int]:
+    """Đếm lý do loại, dùng cho log/census. Cùng điều kiện với ``select_lead_box``.
+
+    Thứ tự lọc khớp ``_lead_index``: phía sau → quá xa → lệch làn. ``selected``
+    là 1 nếu có ít nhất một box qua hết ba cửa, ngược lại 0.
+    """
+    if boxes is None or np.asarray(boxes).size == 0:
+        return {"no_box": 1, "behind": 0, "too_far": 0, "off_lane": 0, "selected": 0}
+    array = np.asarray(boxes, dtype=np.float64).reshape(-1, PLUME_BOX_DIM)
+    if ahead_only:
+        behind = int((array[:, 0] <= 0.0).sum())
+        ahead = array[array[:, 0] > 0.0]
+    else:
+        behind = 0
+        ahead = array
+    too_far = int((ahead[:, 0] > max_range_m).sum())
+    near = ahead[ahead[:, 0] <= max_range_m]
+    off_lane = int((np.abs(near[:, 1]) > max_lateral_m).sum())
+    return {
+        "no_box": 0,
+        "behind": behind,
+        "too_far": too_far,
+        "off_lane": off_lane,
+        "selected": 1 if len(near) - off_lane > 0 else 0,
+    }
 
 
 def sample_augmented_speed_kmh(

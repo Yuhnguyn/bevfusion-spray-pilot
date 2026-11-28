@@ -17,6 +17,7 @@ import pytest
 from spray.nuscenes_context import (
     MEASURED_SPEEDS_KMH,
     build_nuscenes_context,
+    explain_lead_selection,
     generator_vehicle_class,
     nuscenes_boxes_to_plume,
     sample_augmented_speed_kmh,
@@ -336,4 +337,37 @@ def test_one_dimensional_input_raises_value_error():
 def test_select_lead_box_rejects_wrong_column_count():
     with pytest.raises(ValueError, match="must have shape"):
         select_lead_box(np.zeros((2, 7)))  # 7 cột là box nuScenes, chưa đổi
+
+
+# --------------------------------------------------------------------------
+# Group G — lý do loại xe dẫn, cho marker PLUME_LEAD của builder cache
+# --------------------------------------------------------------------------
+
+
+def test_explain_counts_sum_to_the_input():
+    boxes = np.array(
+        [_plume_box(-5.0), _plume_box(70.0), _plume_box(20.0, y=9.0), _plume_box(15.0)],
+        dtype=np.float64,
+    )
+
+    counts = explain_lead_selection(boxes)
+
+    assert counts == {
+        "no_box": 0,
+        "behind": 1,
+        "too_far": 1,
+        "off_lane": 1,
+        "selected": 1,
+    }
+    assert sum(counts.values()) == boxes.shape[0]
+
+
+def test_explain_reports_no_box_for_empty_input():
+    counts = explain_lead_selection(np.zeros((0, 9)))
+
+    assert counts["no_box"] == 1
+    assert counts["behind"] == 0
+    assert counts["too_far"] == 0
+    assert counts["off_lane"] == 0
+    assert counts["selected"] == 0
 
