@@ -24,7 +24,7 @@ zero-shot trên SSPP.
 
 ```
 nhánh           nuscenes-train @ 6ca2d6c
-pytest          200 passed (51,3 s)
+pytest          207 passed (9–51 s tuỳ tải máy)
 torch           2.2.2 CPU · i5-8210Y · 8,6 GB · KHÔNG CUDA, KHÔNG MPS
 nuscenes, mmdet3d, mmcv, spconv, open3d     cả 5 MISSING
 sklearn 1.2.2, scipy 1.17.1, pandas 2.2.0, pyyaml 6.0.1   có
@@ -211,7 +211,7 @@ Kỳ vọng: hai dòng **giống hệt nhau**. Khác ⇒ còn process khác, d�
 
 | hạng mục | số |
 |---|---|
-| pytest | 200 passed, 51,3 s |
+| pytest | **207 passed** (`af67bb7`); 9,7 s khi máy rảnh, 51,4 s khi tải — chỉ con số `passed` là mốc |
 | lidar-only-det.pth | 33.362.653 byte |
 | SSPP | 207 scene / 17.419 frame; 36 human box / 2.587 frame; 171 không box / 14.832 frame |
 | nuScenes Mini `[ĐO]` 2026-11-27 | 10 scene / 404 keyframe / 18.538 annotation / 3.531 sweep @20 Hz; keyframe 0,50 s |
@@ -226,6 +226,11 @@ Kỳ vọng: hai dòng **giống hệt nhau**. Khác ⇒ còn process khác, d�
 | generator < 50 km/h | 0 cụm ở mọi tốc độ (bảng `_CLUSTER_VISIBLE_BY_SPEED` bắt đầu ở 50) |
 | generator lớp xe | chỉ có `crafter`, `golf`; lớp khác → `ValueError` |
 | full `v1.0-trainval` `spawnable` | **CHƯA ĐO** — census phải chạy lại trước khi train thật |
+| bảng tia nuScenes `[ĐO]` 2026-11-27 | 32 ring · 1.127 cột · **36.064 tia**; elev −30,67…+10,67°; bước 1,333°; azimuth 0,3195° |
+| bảng tia SSPP (giữ cho SSPP) | 30 ring · 1.825 cột · 54.750 tia; elev −4,06…+5,60°; bước 0,333° |
+| tia trúng, cụm r=0,3 m `[ĐO]` | 5 m: SSPP **0** vs HDL **85** · 10 m: **0** vs **40** · 20 m: **65** vs **11** |
+| spawnable trong 15 m `[ĐO]` | **89,6 %** (60/67 train) · **95,0 %** (19/20 val) — đúng vùng bảng SSPP mù |
+| điểm/frame sau gộp sweep `[ĐO]` | 34.752 × 10 ≈ **347.520**; ~107.140 voxel / 41,9 triệu ô (lấp 0,26 %) |
 ```
 
 **Verify:**
@@ -237,6 +242,50 @@ wc -l .scratch/nuscenes-train/BASELINE.md && grep -c '|' .scratch/nuscenes-train
 Kỳ vọng: ≥ 12 dòng, ≥ 16 dòng có `|`.
 
 **Commit:** `docs(nuscenes): ghi baseline đo được trước khi thi công`
+
+#### T2b. Bảng tia — đọc tài liệu này TRƯỚC khi viết dòng code nào
+
+**Files:** đọc `docs/measurements/hdl32e-beam-table.md` (đã có), code ở `spray/beam_model.py`.
+
+**Không dùng bảng SSPP cho nuScenes.** Ba cảm biến khác nhau đang bị gọi lẫn:
+
+```
+VLP-32C (RoadSpray)      32 tia  −25…+15°     bước 0,33° giữa, thưa rìa
+load_beam_table()        30 ring −4,06…+5,60° bước 0,333° đều, 1.825 cột = 54.750 tia
+load_nuscenes_beam_table() 32 ring −30,67…+10,67° bước 1,333°, 1.127 cột = 36.064 tia
+```
+
+Đo trên 4 frame thật của Mini: 32 ring, azimuth 0,3195° → 1.127 tia/vòng, lệch tối đa
+so với lưới đều 0,092° (6,9 % bước) ⇒ lưới đều là đủ.
+
+**Hệ quả nếu dùng nhầm** — cụm bụi bán kính 0,3 m sau bánh xe, số tia trúng:
+
+```
+khoảng cách   bảng SSPP   bảng HDL-32E
+    5 m            0            85      ← SSPP mù hoàn toàn
+   10 m            0            40      ← SSPP mù hoàn toàn
+   20 m           65            11
+```
+
+89,6 % (60/67) frame sinh được bụi trên Mini có `lead_x ≤ 15 m` — đúng vùng SSPP mù.
+Cộng lỗi `dt` (0,5 s vs 0,1 s) thì mật độ sai ~28 lần nếu không sửa cả hai.
+
+**Bảng SSPP giữ nguyên cho SSPP** — nó bao 97 % của 477.620 điểm thật
+(`Crafter_dynamic` + `Golf_dynamic`). `tests/test_beam_model.py` khoá 30 ring.
+
+**Đã làm xong, commit `af67bb7`:** `load_nuscenes_beam_table()`, 4 hằng số
+`NUSCENES_*`, `omega_tia_sr(table)` lấy bước dọc từ bảng (không từ hằng số toàn cục),
+`PlumeTransform(beam_table=...)`, `scripts/measure_hdl32e_vs_sspp_beams.py`, 6 test mới.
+Test: 201 → **207 passed**.
+
+**Verify:**
+
+```bash
+CONDA_NO_PLUGINS=true PYTHONPATH= /opt/anaconda3/bin/python -c \
+  "from spray.beam_model import load_nuscenes_beam_table as f; t=f(); print(len(t.elevation_deg), round(360/t.azimuth_step_deg))"
+```
+
+Kỳ vọng: `32 1127`.
 
 ---
 
@@ -1212,7 +1261,7 @@ import pathlib
 
 import numpy as np
 
-from spray.beam_model import load_beam_table
+from spray.beam_model import load_nuscenes_beam_table
 from spray.nuscenes_context import build_nuscenes_context
 from spray.plume import PlumeConfig, inject_plume_stateful
 from spray.plume_state import PlumeState
@@ -1229,7 +1278,7 @@ def build_cache(
     config: PlumeConfig | None = None,
 ) -> dict:
     cfg = config or PlumeConfig()
-    table = load_beam_table()
+    table = load_nuscenes_beam_table()
     detections = {}
     state = PlumeState()
     order = sorted(
@@ -1366,6 +1415,51 @@ Nếu `empty` lớn: đọc `PLUME_LEAD` trong log — nó in lý do loại
 **Ghi số vào `.scratch/nuscenes-train/BASELINE.md`** (một dòng: `cache SSPP val: tokens=… points=… empty=…`).
 
 **Commit:** `measure(plume): cache SSPP val — kiểm builder trên dữ liệu có thật`
+
+#### T14b. Nối cache vào pipeline — chỗ chèn và danh sách transform PHẢI BỎ
+
+**Chèn `PlumeCacheTransform` ngay SAU `LoadPointsFromMultiSweeps`, TRƯỚC `LoadAnnotations3D`.**
+
+Vì sao phải sau: `LoadPointsFromMultiSweeps` gộp 1 keyframe + ~8,7 sweep (20 Hz) vào một
+frame, làm điểm dày lên ~10 lần. Nối bụi trước rồi mới gộp sweep là gộp sai.
+
+**Gộp sweep cần dời toạ độ, không phải dán thẳng.** Mỗi sweep ghi điểm trong hệ toạ độ của
+xe ở thời điểm đó. Xe chạy đi nên phải dời về hệ hiện tại, qua 3 bước:
+`hệ lidar → hệ xe (calibrated_sensor) → hệ thế giới (ego_pose) → hệ xe hiện tại`.
+Đo trên scene-0061 (`[ĐO]`): ego 32,7 km/h = 9,08 m/s, nên 0,45 s ⇒ lệch **4,09 m** = 41 ô
+voxel. Dán thẳng thì một cột điện hiện thành 10 bản sao trải trên 4,1 m.
+Cần **cả phép quay**, không chỉ `translation` (xoay 1,5° ở 20 m ⇒ lệch 0,5 m).
+Ba file cần: `sample_data.json` (sweep nào dùng ego_pose nào), `ego_pose.json`,
+`calibrated_sensor.json` — đều có trong 13 metadata của Mini. `LoadPointsFromMultiSweeps`
+đã làm sẵn, chỉ cần đặt đúng chỗ.
+
+**Bảy transform phải bỏ** (pipeline `configs/nuscenes/default.yaml`):
+
+| transform | lý do bỏ |
+|---|---|
+| `LoadMultiViewImageFromFiles`, `ImageAug3D`, `ImageNormalize`, `GridMask` | checkpoint có **0** key `encoders.camera` (126 key lidar) ⇒ vô nghĩa; config đã `use_camera: false` |
+| `LoadBEVSegmentation` | cần `maps/expansion/*.json`; Mini chỉ có 4 `maps/*.png` ⇒ crash frame đầu. Đầu map đã `null` |
+| `ObjectPaste` | `dbsampler.py:118` `mmcv.load(info_path)` **ngay lúc `__init__`**, cần `nuscenes_dbinfos_train.pkl`; mà `gt_paste_stop_epoch: -1` ⇒ không bao giờ chạy ⇒ bỏ cả hai phía |
+
+Còn 10 mục lidar thuần, giữ nguyên.
+
+**Ba bẫy dataset phải kiểm ở lần chạy đầu:**
+
+- `CBGSDataset` bọc dataset train ⇒ `len(dataset)` khác 323 vì nó lấy mẫu lại theo lớp
+  (`dataset_wrappers.py:44-58`). Với Mini nên bỏ để số bước đoán được.
+- `use_valid_flag: true` ⇒ box bị lọc theo cột `valid_flag` của converter. In box/frame sau
+  dataset, so với 21,5 `[ĐO]`; tụt xuống 3–4 là lọc quá tay.
+- `num_classes` phải **10** (khớp heatmap checkpoint). `load_from` có `strict=False` nên nạp
+  nhầm file là **âm thầm nửa-khởi-tạo**: `lidar-only-det.pth` = 33.362.653 byte, bản fusion
+  163.715.701 byte.
+
+**Số đo để đối chiếu `[ĐO]`:** 34.752 điểm/keyframe (33.598 trong `point_cloud_range`, 96,7 %);
+1 keyframe + 9 sweep ≈ **347.520 điểm**; chiếm ~107.140 voxel trong 1024×1024×40 = 41,9 triệu ô
+(lấp 0,26 %). Voxel 0,1×0,1×0,2 m, phạm vi `[-51.2,-51.2,-5,51.2,51.2,3]`.
+Bụi chỉ ~0,1 % số điểm ⇒ nếu mật độ sai 6 lần thì không thấy được, nên **phải in
+"n_points arm B > arm A"**, đừng tin là transform đã chạy.
+
+**Commit:** `feat(train): nối plume cache vào pipeline lidar-only`
 
 ---
 
@@ -1937,6 +2031,49 @@ Hai bẫy phải nhớ (đã trả giá trên `sspp`):
 
 **Commit:** `chore(kaggle): smoke test dây train A/B`
 
+#### T21a. Hyperparameter thật của dây train — ghi để không đoán lại
+
+**Đọc từ config, `[CODE]`, không chép tài liệu:**
+
+```
+optimizer          AdamW              configs/nuscenes/det/transfusion/secfpn/default.yaml:33
+lr                 1.0e-4             (dòng 35)
+weight_decay       0.01               (dòng 36)
+grad clip          max_norm 35, L2    (optimizer_config)
+fp16               BẬT                configs/default.yaml:20, loss_scale growth_interval 2000
+max_epochs         20                 configs/default.yaml:24
+runner             CustomEpochBasedRunner
+batch              4                  data.samples_per_gpu
+workers            4                  data.workers_per_gpu
+lr_config          KHÔNG TỒN TẠI       → lr giữ nguyên 1.0e-4, không warmup, không decay
+```
+
+`CustomEpochBasedRunner.train` gọi `dataset.set_epoch(self.epoch)` cho **mỗi** dataset
+(`mmdet3d/runner/epoch_based_runner.py:12`). `CBGSDataset.set_epoch` chuyển tiếp xuống dataset
+gốc (`dataset_wrappers.py:28`) ⇒ generator có chỗ nhận epoch, không cần patch.
+
+**Ba thứ phải tắt ở lần chạy ĐẦU** (không phải vì sai, mà vì chúng che lỗi):
+
+| tắt | vì sao |
+|---|---|
+| `num_workers: 0` | 4 tiến trình làm traceback khó đọc và nuốt exception trong dataloader |
+| `fp16` | nếu loss NaN không phân biệt được lỗi dây vs số học nửa chính xác |
+| `CBGSDataset` | để `len(dataset) = 323` đoán được số bước (81 bước/epoch @ batch 4) |
+
+**50 bước = 0,6 epoch.** Đủ thấy xu hướng, đủ rẻ để chạy nhiều lần.
+
+**Verify (bước 4 — một bước):** in `len(train_dataset)`, box/frame sau dataset (so 21,5),
+`len(model.bbox_head.num_classes)` = 10, loss không NaN, `grad norm > 0`.
+
+**Verify (bước 5 — 50 bước):** trung bình 10 bước cuối < trung bình 10 bước đầu (kỳ vọng
+−10…−20 %). **Không** so hai bước đơn lẻ, loss dao động.
+
+Nếu loss **không giảm**, kiểm theo thứ tự: lr khác 0 → `grad norm > 0` → box/frame không tụt →
+`point_cloud_range` không cắt mất điểm. Bẫy nguy hiểm nhất: **loss giảm mà model học "không có
+vật nào"** — nếu box/frame tụt xuống 3–4 thì loss giảm chỉ vì bài toán bị làm dễ đi.
+
+**Commit:** `docs(train): hyperparameter và ba thứ phải tắt khi smoke`
+
 #### T21b. Chạy smoke trên nuScenes Mini — nghiệm thu "thông luồng"
 
 **Mục tiêu duy nhất của bước này:** chứng minh dây chạy đúng đầu-cuối trên dữ liệu thật.
@@ -2083,17 +2220,18 @@ $PY -m pytest -q 2>&1 | tail -3
 
 | mốc | kỳ vọng |
 |---|---|
-| trước khi bắt đầu | `200 passed` |
-| sau T4 (substeps) | `203 passed` (+3) |
-| sau T6 (box + chọn xe dẫn) | `219 passed` (+16) |
-| sau T8 (PlumeContext nuScenes) | `222 passed` (+3) |
-| sau T10 (cache transform) | `227 passed` (+5) |
-| sau T13 (builder + explain) | `231 passed` (+4) |
-| sau T16 (pseudo box) | `234 passed` (+3) |
-| sau T18 (folds) | `237 passed` (+3) |
-| sau T19 (ab_config) | `242 passed` (+5) |
-| sau T19b (pipeline clean key) | `245 passed` (+3) |
-| sau T23 (ab_eval) | `250 passed` (+5) |
+| trước khi bắt đầu (`af67bb7`, đã có bảng HDL-32E) | `207 passed` |
+| sau T4 (substeps) | `210 passed` (+3) |
+| sau T6 (box + chọn xe dẫn) | `226 passed` (+16) |
+| sau T8 (PlumeContext nuScenes) | `229 passed` (+3) |
+| sau T10 (cache transform) | `234 passed` (+5) |
+| sau T13 (builder + explain) | `238 passed` (+4) |
+| sau T14b (nối pipeline) | `241 passed` (+3) |
+| sau T16 (pseudo box) | `244 passed` (+3) |
+| sau T18 (folds) | `247 passed` (+3) |
+| sau T19 (ab_config) | `252 passed` (+5) |
+| sau T19b (pipeline clean key) | `255 passed` (+3) |
+| sau T23 (ab_eval) | `260 passed` (+5) |
 
 > Số test trong bảng là **kỳ vọng**, không phải ràng buộc: nếu một task viết thêm test thì
 > mốc tăng lên. Điều bắt buộc là **0 failed** và không có `skipped`.
@@ -2102,13 +2240,16 @@ $PY -m pytest -q 2>&1 | tail -3
 
 ```bash
 # 1. generator không bị đổi tham số
-grep -nE 'MAX_AGE_FACTOR|RADIUS_MAX_M' spray/plume_state.py   # 12.0 / 2.0
+grep -nE 'MAX_AGE_FACTOR|RADIUS_MAX_M' spray/plume_state.py   # 12.0 / float("inf")
 grep -rn 'diffusion_alpha' --include=*.py spray/              # rỗng
 # 2. box vẫn là quy ước adapter
 $PY -m pytest tests/test_box_convention.py -q                # pass
 # 3. pseudo không lọt eval
 grep -n 'pseudo' scripts/ab_eval.py | grep -c assert          # >= 1
-# 4. hai arm khác đúng một đường
+# 4. bảng tia không bị trộn (SSPP giữ 30 ring, nuScenes 32 ring)
+$PY -c "from spray.beam_model import load_beam_table as a, load_nuscenes_beam_table as b; \
+print(len(a().elevation_deg), len(b().elevation_deg))"                # 30 32
+# 5. hai arm khác đúng một đường
 $PY -m pytest tests/test_ab_config.py -q                      # pass
 ```
 
@@ -2124,6 +2265,7 @@ $PY -m pytest tests/test_ab_config.py -q                      # pass
 | R2 | **nuScenes Mini rất nhỏ.** `[ĐO]` 2026-11-27: **10 scene / 404 keyframe / 18.538 annotation**, keyframe cách 0,50 s, **3.531 sweep ở 20 Hz** (8,7 sweep/keyframe). 2.000 bước × batch 2 = 4.000 sample ⇒ **~10 epoch**. | log `AB_INFO n_samples=404 n_scenes=10` | 10 epoch trên 404 frame là **rất dễ overfit**. Mini chỉ đủ **thông luồng**, không kết luận. |
 | R3 | **Plume chỉ phủ một phần frame.** `select_lead_box` trả rỗng khi ego không bám đuôi ô tô, hoặc xe dẫn **quá gần** tới mức slab sinh rơi vào vùng bị lọc. | **ĐÃ ĐO trên Mini**: `with_lead = 71,5 %` nhưng `spawnable (lead_x ≥ 6,49 m) = 21,5 %`; `lead_x` p50 = **3,4 m** (paper: 20 m); ego p50 = 18,4 km/h | `spawnable < 10 %` ⇒ **dừng, báo user**. Trên Mini nó là 21,5 % ⇒ Mini **chỉ để thông luồng**, không kết luận. Phải census lại trên full `v1.0-trainval` trước khi train thật. Chi tiết: `docs/measurements/nuscenes-mini-census.md` |
 | R4 | **`road_z_m` của nuScenes khác SSPP**, plume lơ lửng hoặc chìm. | test T8 chỉ kiểm hằng số truyền vào, không kiểm mặt đường thật | thêm phép đo ở Task 14: in `z − road_z` của điểm plume; p50 phải trong `[0; 1,5] m`. |
+| R6 | **Bảng tia là cảm biến của SSPP, không phải của nuScenes.** `load_beam_table()` = 30 ring trên −4,06…+5,60°; nuScenes dùng HDL-32E = 32 ring trên −30,67…+10,67°. Dùng nhầm thì bụi gần (**89,6 %** frame sinh được) nằm dưới sàn FOV ⇒ **0 tia**, còn bụi xa dày ~6×. Cộng lỗi `dt` ⇒ mật độ sai ~28×. | `points_per_frame` của arm B ≈ arm A; ảnh BEV không thấy bụi ở 5–15 m | **ĐÃ SỬA** (`af67bb7`): `load_nuscenes_beam_table()` + `omega_tia_sr(table)` lấy bước từ bảng. Builder **phải** gọi hàm mới. Chi tiết: `docs/measurements/hdl32e-beam-table.md`. Invariant #4 khoá 30/32 ring |
 | R5 | **Pseudo box dùng cho eval** làm hỏng metric (3D IoU p50 0,872, yaw = 0, itr 2–6). | ai đó bật `--allow-pseudo-eval` cho hàng quyết định | Task 23 assert chặn; hàng pseudo chỉ là hàng phụ, khai riêng. |
 
 ### Đánh đổi đã chọn và vì sao
