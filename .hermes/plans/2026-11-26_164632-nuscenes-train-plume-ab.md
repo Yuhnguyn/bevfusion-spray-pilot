@@ -1760,15 +1760,50 @@ PLUME_ANCHOR = "RandomFlip3D"       # chèn ngay sau bước này
 > `CleanPointsFormatBundle3D` / `CleanPointsCollect3D`, cùng test assert `points_clean`
 > có mặt trong batch sau `Collect3D`. Bước này thuộc **T19b** bên dưới, làm trước T20.
 
-`TRAIN_SPEC` (một chỗ duy nhất, cả hai arm đọc):
+`TRAIN_SPEC` (một chỗ duy nhất, cả hai arm đọc). **Chốt 2026-11-28** — mọi số
+dưới đây lấy từ config, không phải ước lượng:
 
 ```python
 TRAIN_SPEC = dict(
-    seed=0, batch_size=2, lr=1e-4, weight_decay=0.01,
-    optimizer="AdamW", max_iters=2000, warmup_iters=100,
-    grad_clip=5.0, eval_every=500,
+    # ngân sách thí nghiệm — cùng hai arm, KHÔNG phải hyperparameter của model
+    seed=0,
+    max_iters=2000,       # 2.000 bước × batch 4 = 8.000 sample ≈ 20 epoch trên Mini 404 frame
+    eval_every=500,
+    # hyperparameter — [CODE] lấy từ config, xem bảng nguồn bên dưới
+    optimizer="AdamW",
+    lr=1e-4,
+    weight_decay=0.01,
+    grad_clip=35.0,
+    warmup_iters=0,
+    batch_size=4,
 )
 ```
+
+| tham số | giá trị | nguồn |
+|---|---|---|
+| `optimizer` | AdamW | `configs/nuscenes/det/transfusion/secfpn/default.yaml:33` |
+| `lr` | 1.0e-4 | cùng file, dòng 35 |
+| `weight_decay` | 0.01 | cùng file, dòng 36 |
+| `grad_clip` | **35, L2** | cùng file, dòng 39–40 (`optimizer_config.grad_clip.max_norm`) |
+| `warmup_iters` | **0 — KHÔNG có warmup** | `lr_config` không tồn tại trong dây này (chỉ có `null` ở config camera) |
+| `batch_size` | 4 (`samples_per_gpu`) | `configs/nuscenes/default.yaml:261` |
+| `max_iters` | 2000 | **`[CHỌN]`** — ngân sách, không phải số của config |
+
+**Ba số đã bị sửa so với bản nháp trước của plan** — bản nháp ghi
+`grad_clip=5.0`, `warmup_iters=100`, `batch_size=2`, không dẫn nguồn nào:
+
+- `grad_clip 5.0 → 35`: config chính thức đặt 35. Đặt 5,0 cắt gradient mạnh hơn
+  7×, và vì ta fine-tune từ `lidar-only-det.pth` (đã train bằng clip 35) thì
+  gradient lớn bất thường sẽ bị cắt — chậm hội tụ mà không rõ nguyên nhân.
+- `warmup_iters 100 → 0`: `lr_config` không tồn tại. Thêm warmup phải viết hook
+  mới và làm dây lệch chuẩn; ở 2.000 bước không có lợi ích đo được.
+- `batch_size 2 → 4`: `samples_per_gpu` là 4. Chỉ hạ xuống 2 nếu T4 16 GB OOM
+  — và nếu hạ thì phải hạ **cả hai arm như nhau**, ghi vào log.
+
+**Hệ quả của `max_iters=2000`:** với batch 4 là 8.000 sample trên Mini 404
+keyframe ⇒ **~20 epoch**. Mini rất nhỏ (rủi ro R2 của plan), nên 2.000 bước chỉ
+đủ **nghiệm thu dây chạy**, không đủ kết luận khoa học. Đừng đọc kết quả A/B
+trên Mini như bằng chứng tác dụng của plume.
 
 **Verify:** `$PY -m pytest tests/test_ab_config.py -q` → `≥ 5 passed`
 
