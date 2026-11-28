@@ -39,7 +39,7 @@ mà generator không tạo được (44). Đây là giới hạn của `r_cl` lo
 ## 3. Số cụm/frame — bảng chính
 
 Cửa sổ **18–38 m** là cửa sổ dựng `_CLUSTER_VISIBLE_BY_SPEED` nên so trực tiếp với bảng cal.
-12 seed, bootstrap CI95. `[ĐO]` `.scratch/tmp/score_novarm.py`, `score_carframe.py`.
+12 seed, bootstrap CI95. `[ĐO]` (script đã xoá, xem §8).
 
 | km/h | bảng cal | không warm start | | warm start **hệ-xe** | |
 |---|---:|---:|---|---:|---|
@@ -66,7 +66,7 @@ thiếu tốc độ sinh cụm; nó thiếu **trạng thái đầu**.
 
 ## 4. Cụm mất ở tầng nào
 
-`[ĐO]` cửa sổ 26–34 m, warm start như hiện tại, 6 seed, `.scratch/tmp/stage_trace.py`.
+`[ĐO]` cửa sổ 26–34 m, warm start như hiện tại, 6 seed (script đã xoá, xem §8).
 
 | tầng | 50 km/h | 100 km/h | 130 km/h |
 |---|---:|---:|---:|
@@ -136,7 +136,7 @@ này xuống **0,5–2,0 %** và tăng số cụm 1,2–2,9× (§3). Nhưng cầ
 
 | lỗi | ảnh hưởng | xử lý |
 |---|---|---|
-| Cột "bỏ warm start" trong `warm_fix_check.py` không thật sự tắt warm start (`_scene_token` chỉ đặt khi mode khác) | báo số cao gần 2× so với thật | thay bằng `score_novarm.py`, đặt `_scene_token` ngay khi tạo state |
+| Cột "bỏ warm start" không thật sự tắt warm start (`_scene_token` không được đặt) | báo số cao gần 2× so với thật | đặt `_scene_token` ngay khi tạo state |
 | So `mean` điểm/cụm của thật với `p50` của generator | kết luận sai "generator thiếu 10–20×" | dùng cùng thống kê (p50), phân bố đuôi dài nên p50≠mean |
 | So `extent` (bbox) của thật với `std` của generator cho `ex/ey/ez` | so hai đại lượng khác đơn vị | bỏ, dùng bán kính theo định nghĩa paper |
 | Báo "lỗi làn xe" (xe thật ở y≈3,3 m, generator ở y=0) | không phải lỗi — hai vế cùng neo hộp theo tâm xe | rút lại |
@@ -149,11 +149,13 @@ này xuống **0,5–2,0 %** và tăng số cụm 1,2–2,9× (§3). Nhưng cầ
 ```bash
 P="CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=."
 $P /opt/anaconda3/bin/python .scratch/tmp/features_compare.py    # §2
-$P /opt/anaconda3/bin/python .scratch/tmp/score_novarm.py 12     # §3 (không warm)
-$P /opt/anaconda3/bin/python .scratch/tmp/score_carframe.py 12   # §3 (warm hệ-xe)
-$P /opt/anaconda3/bin/python .scratch/tmp/stage_trace.py         # §4
+$P /opt/anaconda3/bin/python .scratch/tmp/viz_static.py          # hình scene
 ```
 
-Artifact: `.scratch/tmp/{features_compare,score_novarm,score_carframe,stage_trace}.json`.
+Artifact còn lại: `.scratch/tmp/features_compare.json`.
+
+**§3 và §4 chưa chạy lại được.** Script đo (`score_novarm.py`, `score_carframe.py`,
+`stage_trace.py`) và JSON của chúng đã bị xoá trong lần dọn 2026-11-28. Số trong §3/§4
+là kết quả đo cũ, giữ nguyên để tham khảo; muốn tái tạo phải viết lại script.
 
 Không sửa file nào trong `spray/` hay `scripts/` cho phép đo này.
