@@ -37,6 +37,12 @@ graphify-out/
 .scratch/*/tmp/**/*.xlsx
 .scratch/*/tmp/**/*.jsonl
 .scratch/*/tmp/**/*.json
+# NGOẠI LỆ: plume_crafter_v5.jsonl là NGUỒN của toàn bộ vế "thật" trong
+# docs/measurements/{generator-vs-real-features,roadspray-static-clusters-by-speed}.md
+# và §3 của doc đầu đọc cứng đường dẫn này (features_delta_dstep.py:40).
+# 11,8 MB thô nhưng git nén còn ~1,4 MB. Không tái lập nhanh được nếu mất (13 phút
+# chạy lại roadspray_static_plume_box.py trên 81 bag).
+!.scratch/roadspray-cal/tmp/plume_crafter_v5.jsonl
 .scratch/*/tmp/**/*.png
 .scratch/*/tmp/**/*.mp4
 .scratch/*/tmp/**/*.txt
