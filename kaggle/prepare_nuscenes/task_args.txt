@@ -1,0 +1,1 @@
+--out=/kaggle/working/nuscenes_prepared
