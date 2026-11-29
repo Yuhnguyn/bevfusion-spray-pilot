@@ -47,8 +47,8 @@ REQUIRED_NON_EMPTY = ("spray", "scripts", "proxy_eval", "kaggle")
 EXCLUDED_DIR_NAMES = frozenset({
     "data", "results", "checkpoints", ".scratch", "__pycache__",
     ".git", ".venv", "venv", "env", "node_modules", ".pytest_cache",
-    ".mypy_cache", ".ruff_cache", ".commandcode", ".hermes",
-    "out", ".ipynb_checkpoints",
+    ".mypy_cache", ".ruff_cache", ".commandcode", ".hermes", ".superpowers",
+    "out", ".ipynb_checkpoints", "dist",
 })
 
 #: Đuôi file bị loại.
