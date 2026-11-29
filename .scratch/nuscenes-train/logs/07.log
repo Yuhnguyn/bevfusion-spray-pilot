@@ -1,0 +1,39 @@
+Done. All 6 steps completed in order.
+
+## Số liệu
+
+**Tests:** baseline **238 passed** → after **250 passed** (0 failed, 0 skipped). Target files: **39 passed** (5 + 5 + 29).
+
+**Invariants:**
+```
+spray/plume_state.py:69:MAX_AGE_FACTOR = 12.0
+spray/plume_state.py:84:RADIUS_MAX_M = float("inf")
+sample_wfh_mm in spray/plume.py: 3
+diffusion_alpha in spray/: 0
+```
+
+**Numeric proof:**
+```
+explain = {'no_box': 0, 'behind': 1, 'too_far': 1, 'off_lane': 1, 'selected': 1} | tong = 4 (ky vong 4)
+```
+
+**Test 4 (lỗi nặng nhất) — so thẳng giá trị box:**
+```
+đúng : [20.7786 -0.021 -0.14525 6.8328 2.4206 2.6189 -0.024 19.444 0.]  array_equal True
+sai  : [20.7786 -0.021 -1.45470 2.4206 6.8328 2.6189 -0.024 19.444 0.]
+```
+
+## Files
+
+Mới: `scripts/__init__.py`, `spray/plume_cache_transform.py`, `scripts/build_plume_cache.py`, `tests/test_plume_cache_transform.py`, `tests/test_build_plume_cache.py`. Sửa: `spray/nuscenes_context.py` (thêm `PLUME_BOX_DIM` + `explain_lead_selection`), `tests/test_nuscenes_context.py` (thêm 2 test). Không chạm file cấm nào (đã kiểm `git status` trên 6 module + `mit/`). Không commit, không chạy builder trên dữ liệu thật.
+
+## Hai chỗ brief không chạy được nguyên văn — cần PM quyết
+
+Tôi **không** tự chế; đây là chỗ brief mâu thuẫn với dữ liệu thật:
+
+1. **`sspp` path không thể gọi `build_nuscenes_context`.** Brief (dòng 227–233) gọi hàm này rồi mới override boxes. Nhưng info SSPP thật **không có `gt_velocity`** — tôi đã chạy thử: `KeyError: 'gt_velocity'`. Nó cũng không có `scene_token`/`frame_index`. Nên nhánh `sspp` dựng context từ chính field của SSPP (tốc độ từ cột 7 `gt_boxes`, ego từ `ego_speed_kmh`), theo đúng `scripts/smoke_sspp_paperpath.py:build_context`. Nhánh `nuscenes` giữ nguyên văn.
+
+2. **Brief yêu cầu `_sspp_boxes` trả y hệt input → nhưng bảng quy ước lại bắt `sspp` vẫn đi qua `select_lead_box`.** Hai điều đó chỉ dung hoà được nếu `_sspp_boxes` là hàm thuần "lọc lớp, không đổi quy ước" và `select_lead_box` được áp **sau**, ở vòng lặp. Tôi làm đúng vậy — nếu áp `select_lead_box` vào trong `_sspp_boxes` thì test 4 sẽ đỏ.
+
+Ngoài ra tôi thêm `sys.path` bootstrap vào script, theo đúng convention của cả 6 script anh em (`sys.path.insert(0, REPO)`) — thiếu nó thì chạy trực tiếp bằng `/opt/anaconda3/bin/python` sẽ `ModuleNotFoundError: No module named 'spray'`.
+EXIT=0

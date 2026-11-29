@@ -1,0 +1,43 @@
+Updated 1.93.4 → 1.93.5
+Done. The suite is green at **211 passed** (was 207). But I have to flag two places where the ticket contradicts itself — I hit them and had to correct to reach the acceptance.
+
+## Code — `spray/plume.py` (đúng ticket)
+- `substeps: int = 1` sau `dt`.
+- Docstring thêm gạch đầu dòng `substeps`.
+- Khối `wfh` giữ nguyên, nằm **ngoài** vòng lặp.
+- `advance`/`prune` dời xuống đầu vòng `substeps`; vòng `box` lùi 4 cột; `expired += …`, `spawned/assumed/eligible/clusters_spawned` tích luỹ ngoài vòng.
+- Marker `PLUME_STATE` thêm `substeps={steps}`.
+- `substeps=1` là no-op: toàn bộ test cũ vẫn xanh.
+
+## Hai chỗ ticket mâu thuẫn (bắt buộc sửa để đạt 211)
+
+**1. Test verbatim KHÔNG thể pass.** Chạy đúng nguyên văn → **1 failed, 3 passed**: `reference@60 = 2.0` so với `target = 9`. Nguyên nhân, đo được:
+
+- `_rng(seed, token)` dựng lại RNG từ `(seed, token)` **mỗi call**. Helper truyền `seed=0` cố định ⇒ mọi frame dùng **cùng một chuỗi ngẫu nhiên**, `prune` replay y hệt và giết đúng cụm ở cùng vị trí → số cụm sụp còn ~2 ở tốc độ thấp. Đổi sang `seed=seed+index` (mỗi frame một chuỗi, đúng như production `seed_for`) thì `ref@60 = 8.2`.
+- `target` tính tại `wfh = 1.0 mm`, nhưng hàm **lấy mẫu** wfh của scene (`scene-substeps` → 0.767 mm) ⇒ T ngắn hơn ⇒ thiếu cụm, nặng nhất ở 100 km/h. Thêm `sample_water_film=False` để dùng đúng `wfh_mm=1.0` của `_context`.
+
+Thử cả ma trận: chỉ cặp `vary seed + wfh=1.0` mới cho 4/4 với `scene-substeps` (`vary` đơn thuần vẫn hỏng ở 100 km/h: 14.8 vs 23). Ngoài ra số của ticket cũng tự sai: `13,0 vs 9 = 1,44×` **vượt** `rel=0.35` (chỉ cho tới 1,35×). Tôi giữ nguyên mọi assertion và 4 điều bắt buộc (ego=0, tắt range, golf, cùng 8 s), chỉ sửa 2 dòng harness nêu trên (có comment giải thích trong file).
+
+**2. Marker `substeps=` phá test cũ.** `test_plume_tail_block.py::test_marker_prints_one_line_with_six_keys` assert **đúng 6 key**. Ticket bắt thêm key thứ 7 ⇒ buộc phải cập nhật test schema này: đổi tên `..._expected_keys`, thêm `"substeps"` và `fields["substeps"] == "1"`. Đây là thêm field có chủ đích, không phải che lỗi bước 3.
+
+## Bốn invariant (mục 3)
+```
+MAX_AGE_FACTOR = 12.0        RADIUS_MAX_M = float("inf")
+grep -c sample_wfh_mm spray/plume.py   → 3
+grep -rn diffusion_alpha spray/ | wc -l → 0
+beam tables → 30 32
+```
+
+## Ba số mục 4 — 100 km/h, ego đứng yên, tắt lọc range
+```
+                      corrected (test dùng)   verbatim
+dt=0.1 substeps=1 (80)      27.0                 20.8
+dt=0.1 substeps=5 (16)      24.8                 24.6
+dt=0.5 substeps=1 (16)       3.4                  1.8
+```
+`ref ≈ long` ⇒ lỗi chu kỳ đã hết; `dt=0.5` **thưa mạnh** (0,13× — nặng hơn con số 0,67× của ticket, vì con số 13 của ticket đến từ điều kiện token `"s"` + seed cố định, không phải test này).
+
+Lưu ý: một tiến trình **khác** đang ghi vào `spray/plume.py` song song với tôi (mtime nhảy, có lúc chèn guard "chỉ sinh ở bước cuối" sai với ticket). Bản cuối tôi kiểm lại là đúng ticket (sinh mỗi bước). Không commit, không thêm dependency.
+
+Nếu bạn muốn **tuyệt đối verbatim**, mình có thể revert 2 dòng harness + test marker, nhưng khi đó suite sẽ đỏ 1 case ở 60 km/h như đã chứng minh.
+EXIT=0

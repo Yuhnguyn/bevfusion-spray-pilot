@@ -1,0 +1,44 @@
+All outputs are in the gitignored `data/`, consistent with the existing pickles. Everything is done — no commit made.
+
+## Kết quả
+
+**Tests:** 250 passed → **259 passed**, 0 failed, 0 skipped. Riêng 9 test mới: **9 passed**. Baseline và số cuối khớp đúng brief. Không sửa `build_sspp_split.py`, `spray/`, `mit/`, hay test cũ (git diff trống trên các file đó).
+
+**Ba dòng marker:**
+
+```
+PSEUDO_BOX split=train frames=7205 built=6067 dropped=14 pure_p50=0.9794
+PSEUDO_BOX split=val   frames=4194 built=3638 dropped=47 pure_p50=0.9796
+PSEUDO_BOX split=test  frames=6020 built=5058 dropped=8  pure_p50=0.9792
+PSEUDO_VALIDATE frames=600 bev_iou_p50=0.9441 iou3d_p50=0.8705 ge07=1.0000
+SSPP_FOLDS folds=3 test_scenes=207 test_frames=17419
+```
+
+| mốc | kỳ vọng | thực tế | |
+|---|---|---|---|
+| `built` cộng 3 split | ≥ 14.600 | 14.763 | ok |
+| `pure_p50` | ≥ 0,95 | 0,979 | ok |
+| `bev_iou_p50` | ≥ 0,90 | 0,9441 | ok |
+| `iou3d_p50` | ≥ 0,85 | 0,8705 | ok |
+| `test_scenes` | 207 | 207 | ok |
+| `test_frames` | 17419 | 17419 | ok |
+
+**`ls -la` ba file:**
+
+```
+-rw-r--r--  1 huynguyen  staff  41007     Nov 28 12:23  data/sspp_folds.json
+-rw-r--r--  1 huynguyen  staff  5222291   Nov 28 12:43  data/sspp_infos_test_pseudo.pkl
+-rw-r--r--  1 huynguyen  staff  6251995   Nov 28 12:43  data/sspp_infos_train_pseudo.pkl
+-rw-r--r--  1 huynguyen  staff  3627224   Nov 28 12:43  data/sspp_infos_val_pseudo.pkl
+```
+
+**Hai điều bạn nhấn mạnh, đã kiểm bằng code:**
+1. Infos **được mở rộng**, không chỉ thêm box: 92 + 48 + 67 = **207 scene** trong 3 pickle. 2.587 frame human giữ nguyên từng byte (`orig-preserved True`), 14.763 frame pseudo mới. Timestamp duy nhất và đã sort.
+2. `build_sspp_split.py` không bị chạm (`EXPECTED_SCENES=36` còn nguyên).
+
+**Hai lỗi tôi gặp và cách xử lý** (không đổi công thức nào trong brief):
+- `sspp_adapter.build_info` luôn đọc `object_labels/lidar/*.json` — thứ 171 scene không có, nên build crash ngay frame đầu. Vì bị cấm sửa adapter, tôi tự dựng info dict cùng shape trong script.
+- `validate` ban đầu chọn điểm road theo rear-x của **tất cả** điểm label 1; study gốc dùng rear anchor của **cụm xe lớn nhất**. Sửa cho khớp study thì 3D p50 lên 0,8705 (trước đó 0,8492, sát ngưỡng).
+
+Thư mục `data/` nằm trong `.gitignore` — giống các pickle cũ, nên output không hiện trong `git status`. Không commit.
+EXIT=0

@@ -1,0 +1,3 @@
+PSEUDO_BOX split=train frames=7205 built=6067 dropped=14 pure_p50=0.9794
+PSEUDO_BOX split=val frames=4194 built=3638 dropped=47 pure_p50=0.9796
+PSEUDO_BOX split=test frames=6020 built=5058 dropped=8 pure_p50=0.9792

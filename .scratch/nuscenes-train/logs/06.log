@@ -1,0 +1,29 @@
+Xong đúng 5 bước, không commit, không sửa `spray/` (module khác) hay `mit/bevfusion/`.
+
+**Số test:** 211 passed (baseline, khớp brief) → **233 passed** sau khi thêm 22 test mới. Riêng `tests/test_nuscenes_context.py`: **22 passed**.
+
+**Ba invariant:**
+```
+69:MAX_AGE_FACTOR = 12.0
+84:RADIUS_MAX_M = float("inf")
+sample_wfh_mm trong plume.py: 3
+diffusion_alpha trong spray/: 0
+```
+
+**Chứng minh bằng số (mục 4):**
+```
+z_day = 0.3   (ky vong 0.3000)
+dai   = 4.6   (ky vong 4.6000)
+rong  = 1.9   (ky vong 1.9000)
+so moc toc do boc duoc tren 200 scene = 9 / 9
+```
+
+Tôi đã kiểm từng con số của brief trước khi viết code: `dims = b.wlh` ở `nuscenes_converter.py:250`, `box_type_3d="LiDAR"` ở `nuscenes_dataset.py:135`, ValueError `unknown vehicle class 'car'` từ `plume.py`, và `PlumeContext` có field `boxes`. Không có gì sai — nên không phải dừng báo PM.
+
+Hai điểm đáng nói về cách làm:
+
+- **Thứ tự TDD giữ đúng**: test viết trước, chạy ra đỏ đúng `ModuleNotFoundError: No module named 'spray.nuscenes_context'` (lỗi lúc collect, không phải fail từng test), rồi mới viết module.
+- **`vehicle_class` lấy từ box được chọn, không phải box đầu tiên.** Brief chỉ nói trả `"golf"/"crafter"` và test 22 chỉ kiểm 1 box. Với nhiều box, tôi map theo đúng hàng mà `select_lead_box` giữ lại — nếu lấy `gt_names[0]` thì plume của xe tải phía trước có thể dùng bảng cụm của Golf và sai ~1,3–1,5×. Khi 0 box thì trả `"crafter"` như brief.
+
+Thay đổi trên đĩa: `spray/nuscenes_context.py` và `tests/test_nuscenes_context.py` (đều file mới). `git status` chỉ còn đúng hai file đó ngoài `.scratch/`.
+EXIT=0

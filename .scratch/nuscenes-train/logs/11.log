@@ -1,0 +1,36 @@
+Done. Summary:
+
+**Test counts**
+- Before: `283 passed`
+- `tests/test_build_plume_cache.py`: `11 passed` (5 cũ + 6 mới)
+- Full repo: `289 passed`, 0 failed, 0 skipped
+
+**Ba invariant**
+```
+grep -nE 'MAX_AGE_FACTOR =|RADIUS_MAX_M =' spray/plume_state.py
+69:MAX_AGE_FACTOR = 12.0
+84:RADIUS_MAX_M = float("inf")
+
+grep -c sample_wfh_mm spray/plume.py
+3
+
+grep -rn diffusion_alpha spray/ | wc -l
+0
+```
+
+**Output mục 4**
+```
+scene_token_for raise: "info 'abc123' has no 'scene_token'. nuScenes infos from the vendor converter omit it; reg
+co scene-map    : scene-xyz
+
+frame_index theo thu tu:
+  _scene_token(sspp-like): G/s1
+```
+
+**Đã làm**
+- `spray/nuscenes_context.py`: thêm `scene_token_for(info, scene_map)` — dùng `scene_token` nếu có, `scene_map` nếu thiếu, ngược lại raise `KeyError` chỉ đúng `--scene-map`; `build_nuscenes_context` nhận `scene_token` tường minh và dùng helper thay vì `info["scene"]`.
+- `scripts/build_plume_cache.py`: thêm `--scene-map`, tách `_sspp_scene_key` (giữ alias `_scene_token`), thêm `_scene_key` theo convention; sort + `frames_per_scene` theo key đúng; `frame_index` nuScenes lấy thứ tự thời gian trong scene (`ordinal`), SSPP vẫn `_frame_index`.
+- 6 test mới trong `tests/test_build_plume_cache.py`, gồm test state sống xuyên frame (so identity cụm frame 1 vs frame 2) và test SSPP key.
+
+Không sửa `mit/bevfusion/`, không sửa `spray/plume*.py`/`raycast`/`beam_model`/`sspp_adapter`/`plume_cache_transform`/`ab_config`, không commit, không gọi Kaggle.
+EXIT=0
