@@ -145,8 +145,32 @@ STEP 4/4  scripts/build_plume_cache.py --infos <out>/nuscenes_infos_train.pkl
           PLUME_LEAD no_box=.. behind=.. too_far=.. off_lane=.. selected=..
 ```
 
-**`--road-z-m -1.84`**: đây là cao độ mặt đường đo được trên nuScenes Mini (đã
-dùng ở `docs/measurements/nuscenes-mini-census.md`). Không đổi.
+**`--road-z-m -1.84` — và một cảnh báo phải đọc**
+
+`−1,84` là p50 mặt đường nuScenes Mini đo được
+(`docs/measurements/nuscenes-mini-census.md:105`, cột "p50 z mặt đường"). Dùng
+làm mặc định cho kernel này.
+
+Nhưng cùng file, dòng 145, tự cảnh báo:
+
+> Cân nhắc `road_z_m` phải là **hằng số đo được**, không phải −1,84 lấy từ doc:
+> Mini có nhiều cao độ khác nhau (bãi đỗ, cầu).
+
+Nghĩa là `−1,84` **đúng cho p50 nhưng sai cho từng frame** ở scene có bãi đỗ hoặc
+cầu. Đây là hạn chế đã biết, không phải lỗi ticket này. Kernel **phải in ra** để
+người đọc biết:
+
+```
+ROAD_Z assumed=-1.84 source=mini_p50 caveat=per_frame_variation_up_to_1.45m
+```
+
+Con số `1,45 m` lấy từ `model0-blindness-diagnosis.md:120` (gốc z lệch ~1,45 m
+giữa SSPP và nuScenes).
+
+Và thêm một **kiểm tra phát hiện bất thường** (không cần sửa gì, chỉ báo): sau
+bước 4, đếm số frame mà `PLUME_RAYCAST` có `hit=0` — nếu tỉ lệ đó cao bất thường
+thì `road_z` sai cho scene đó. In `ROAD_Z_SUSPECT frames_zero_hit=<n>/<total>`.
+Không chặn, chỉ báo.
 
 Cuối cùng in:
 
@@ -177,8 +201,8 @@ PREPARE_OK infos=<n> cache_tokens=<n> cache_points=<n> empty=<e> out=<dir>
 | 1 | `test_kernel_metadata_valid` | `id` bắt đầu `nguynhuy9669/`; `enable_gpu` bool; `code_file == "main.py"` |
 | 2 | `test_metadata_cites_the_public_nuscenes_dataset` | `dataset_sources` chứa `aadimator/nuscenes-mini` |
 | 3 | `test_task_args_parse` | đọc `task_args.txt` ⇒ có `--out=` |
-| 4 | `test_main_has_the_four_step_markers` | `main.py` chứa `STEP 1/4`, `STEP 2/4`, `STEP 3/4`, `STEP 4/4`, `PREPARE_OK`, `STEP_FAILED` |
-| 5 | `test_main_uses_v1_0_mini_and_documented_road_z` | chứa `v1.0-mini` và `-1.84`; **không** chứa `v1.0-trainval` (dùng cho bản full, không phải ticket này) |
+| 4 | `test_main_has_the_four_step_markers` | `main.py` chứa `STEP 1/4`, `STEP 2/4`, `STEP 3/4`, `STEP 4/4`, `PREPARE_OK`, `STEP_FAILED`, `ROAD_Z` |
+| 5 | `test_main_uses_v1_0_mini_and_documented_road_z` | chứa `v1.0-mini` và `-1.84` và `per_frame_variation_up_to_1.45m`; **không** chứa `v1.0-trainval` (bản full, không phải ticket này) |
 | 6 | `test_main_py_compiles` | `py_compile.compile(..., doraise=True)` qua |
 
 Test 5 khoá hai hằng số dễ bị "sửa cho tốt hơn": version và `road_z`.
