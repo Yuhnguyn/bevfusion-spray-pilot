@@ -144,7 +144,7 @@ def main() -> None:
     out: dict = {"delta_by_speed": DELTA_BY_SPEED, "n_seed": N_SEED, "speeds": {}}
     print(f"Δ theo tốc độ = |v|·Δt: {DELTA_BY_SPEED}\n")
     print(f"{'km/h':>5} {'Δ':>5} {'THẬT':>8} {'SINH':>8} {'CI95':>16} {'tỉ':>7}  "
-          f"{'điểm/cụm thật':>13} {'sinh':>7}")
+          f"{'điểm/cụm thật':>13} {'sinh':>7}  {'r50 thật':>8} {'r50 sinh':>8}")
     for speed, delta in DELTA_BY_SPEED.items():
         real = real_side(speed, delta)
         cpf_gen = []
@@ -159,15 +159,25 @@ def main() -> None:
         ratio = float(arr.mean() / real["cpf"]) if real["cpf"] else np.nan
         n_real = np.median([c["n"] for c in real["clusters"]]) if real["clusters"] else np.nan
         n_gen = np.median([c["n"] for c in cl_gen]) if cl_gen else np.nan
+        r_real = [c["radius"] for c in real["clusters"]]
+        r_gen = [c["radius"] for c in cl_gen]
+        npc_real = [c["n"] for c in real["clusters"]]
+        npc_gen = [c["n"] for c in cl_gen]
         print(f"{speed:5.0f} {delta:5.1f} {real['cpf']:8.2f} {arr.mean():8.2f} "
-              f"[{lo:5.2f};{hi:6.2f}] {ratio:7.2f}×  {n_real:13.1f} {n_gen:7.1f}")
+              f"[{lo:5.2f};{hi:6.2f}] {ratio:7.2f}×  {n_real:13.1f} {n_gen:7.1f} "
+              f"{np.median(r_real) if r_real else float('nan'):7.3f} "
+              f"{np.median(r_gen) if r_gen else float('nan'):7.3f}")
         out["speeds"][str(int(speed))] = {
             "delta_m": delta, "d_step_m": speed / 3.6 * DT_STEP_S,
             "real": {"cpf": real["cpf"], "n_frame": real["n_frame"],
-                     "n_pts_per_cluster_p50": float(n_real)},
+                     "n_pts_per_cluster_p50": float(n_real),
+                     "radius_p50": float(np.median(r_real)) if r_real else float("nan"),
+                     "n_per_cluster_list": npc_real, "radius_list": r_real},
             "gen": {"cpf_mean": float(arr.mean()), "cpf_ci95": [lo, hi],
                     "n_seed": int(arr.size),
-                    "n_pts_per_cluster_p50": float(n_gen)},
+                    "n_pts_per_cluster_p50": float(n_gen),
+                    "radius_p50": float(np.median(r_gen)) if r_gen else float("nan"),
+                    "n_per_cluster_list": npc_gen, "radius_list": r_gen},
             "ratio": ratio,
         }
     OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False))
