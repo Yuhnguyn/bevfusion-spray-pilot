@@ -1,0 +1,18 @@
+{
+  "id": "nguynhuy9669/bevfusion-probe-nuscenes-dataset-no-gpu-no-install",
+  "title": "BEVFusion probe nuscenes dataset no GPU no install",
+  "code_file": "main.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "keywords": [],
+  "dataset_sources": [
+    "aadimator/nuscenes-mini"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
