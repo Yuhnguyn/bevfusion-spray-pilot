@@ -247,3 +247,78 @@ def test_sspp_path_is_unchanged():
     info = {"scene": "s1", "group": "G", "token": "t1"}
 
     assert _sspp_scene_key(info) == "G/s1"
+
+
+# --- ticket 13 follow-up ------------------------------------------------
+def _write_infos_pickle(path, infos, wrapped):
+    """Ghi infos đúng định dạng nuScenes (``dict``) hoặc SSPP (list)."""
+    import pickle
+
+    payload = {"infos": infos, "metadata": {"version": "v1.0-mini"}} if wrapped else infos
+    with path.open("wb") as handle:
+        pickle.dump(payload, handle)
+
+
+def test_main_accepts_the_nuscenes_dict_wrapper(tmp_path):
+    """``_main`` phải unwrap ``dict(infos=...)`` trước khi index.
+
+    nuScenes ghi ``dict(infos=[...], metadata={...})``
+    (``nuscenes_converter.py:105,114``), SSPP ghi list trần. ``_main`` trước đây
+    đọc thẳng ``pickle.load`` rồi truyền vào ``_InfoDataset``, nên
+    ``dataset.infos[i]`` với ``i=0`` là **key** chứ không phải index ⇒
+    ``KeyError: 0``.
+
+    Đây đúng là lỗi làm kernel prepare v3 chết ở bước 4 (2026-11-30). Toàn bộ
+    test cũ trong file này dựng ``_FakeDataset(infos=[...])`` với list dựng sẵn,
+    nên **không** đi qua bước đọc file và không bắt được lỗi.
+    """
+    import pickle
+
+    import numpy as np
+
+    from scripts.build_plume_cache import _main
+
+    info = _info("tok-a", "scene-1", 0.0)
+    info["lidar_path"] = "samples/LIDAR_TOP/x.bin"
+    info["scene_token"] = "scene-1"
+    infos = [info]
+    # File lidar thật: `load_points` đọc `np.fromfile` nên phải tồn tại.
+    lidar = tmp_path / "samples" / "LIDAR_TOP" / "x.bin"
+    lidar.parent.mkdir(parents=True)
+    import numpy as _np
+
+    _np.zeros((20, 5), dtype=_np.float32).tofile(lidar)
+    infos_path = tmp_path / "nuscenes_infos_train.pkl"
+    _write_infos_pickle(infos_path, infos, wrapped=True)
+
+    # Dataset root rỗng + 1 frame: đủ để đi qua nhánh đọc infos rồi dựng cache.
+    # Nếu unwrap sai thì KeyError: 0 nổ ngay ở bước sắp thứ tự.
+    rc = _main([
+        "--infos", str(infos_path),
+        "--dataset-root", str(tmp_path),
+        "--out", str(tmp_path / "cache.npz"),
+        "--road-z-m", "-1.84",
+    ])
+
+    assert rc == 0
+    # `--out` là **file** `.npz` (write_cache), không phải thư mục.
+    assert (tmp_path / "cache.npz").is_file()
+
+
+def test_main_rejects_a_dict_without_infos_key(tmp_path):
+    """Dict lạ phải dừng với marker grep được, không ``KeyError: 0`` khó đọc."""
+    import pickle
+
+    from scripts.build_plume_cache import _main
+
+    bad = tmp_path / "bad.pkl"
+    with bad.open("wb") as handle:
+        pickle.dump({"metadata": {"version": "v1.0-mini"}}, handle)
+
+    with pytest.raises(SystemExit, match="PLUME_CACHE_BAD_INFOS"):
+        _main([
+            "--infos", str(bad),
+            "--dataset-root", str(tmp_path),
+            "--out", str(tmp_path / "cache"),
+            "--road-z-m", "-1.84",
+        ])

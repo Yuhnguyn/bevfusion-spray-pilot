@@ -390,6 +390,23 @@ def _main(argv=None) -> int:
 
     with open(args.infos, "rb") as handle:
         infos = pickle.load(handle)
+    # nuScenes ghi ``dict(infos=[...], metadata={...})``
+    # (``nuscenes_converter.py:105,114``) còn SSPP ghi list trần. Đọc thẳng
+    # ``pickle.load`` rồi cắt ``[:limit]`` trên dict sẽ ném
+    # ``KeyError: 0`` ở ``build_cache`` — đúng lỗi làm kernel prepare v3 chết ở
+    # bước 4 (2026-11-30). Cùng gốc với ``patch_dbinfos.load_infos``.
+    if isinstance(infos, dict):
+        if "infos" not in infos:
+            raise SystemExit(
+                f"PLUME_CACHE_BAD_INFOS {args.infos}: dict thiếu khoá 'infos' "
+                f"(có {sorted(infos)})"
+            )
+        infos = infos["infos"]
+    if not isinstance(infos, list):
+        raise SystemExit(
+            f"PLUME_CACHE_BAD_INFOS {args.infos}: cần list hoặc dict có 'infos', "
+            f"thực tế {type(infos).__name__}"
+        )
     if args.limit > 0:
         infos = infos[: args.limit]
 
