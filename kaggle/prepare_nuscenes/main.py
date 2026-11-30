@@ -67,7 +67,7 @@ MAX_SEARCH_DEPTH = 6
 STEP_TOTAL = 4
 STEP_LABELS = {
     1: "STEP 1/4 Tìm nuScenes root trong /kaggle/input (một tầng lồng)",
-    2: "STEP 2/4 tools/create_data.py nuscenes --version v1.0-mini",
+    2: "STEP 2/4 create_nuscenes_infos + scripts/patch_dbinfos.py",
     3: "STEP 3/4 scripts/nuscenes_scene_map.py",
     4: "STEP 4/4 scripts/build_plume_cache.py",
 }
