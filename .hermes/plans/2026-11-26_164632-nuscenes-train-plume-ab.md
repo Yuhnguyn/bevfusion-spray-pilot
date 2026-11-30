@@ -1412,7 +1412,7 @@ Ba file cần: `sample_data.json` (sweep nào dùng ego_pose nào), `ego_pose.js
 |---|---|
 | `LoadMultiViewImageFromFiles`, `ImageAug3D`, `ImageNormalize`, `GridMask` | checkpoint có **0** key `encoders.camera` (126 key lidar) ⇒ vô nghĩa; config đã `use_camera: false` |
 | `LoadBEVSegmentation` | cần `maps/expansion/*.json`; Mini chỉ có 4 `maps/*.png` ⇒ crash frame đầu. Đầu map đã `null` |
-| `ObjectPaste` | `dbsampler.py:118` `mmcv.load(info_path)` **ngay lúc `__init__`**, cần `nuscenes_dbinfos_train.pkl`; mà `gt_paste_stop_epoch: -1` ⇒ không bao giờ chạy ⇒ bỏ cả hai phía |
+| `ObjectPaste` | `dbsampler.py:118` `mmcv.load(info_path)` **ngay lúc `__init__`**, cần `nuscenes_dbinfos_train.pkl`. **`gt_paste_stop_epoch` là `15` ở nhánh LiDAR, không phải `-1`** — xem đính chính dưới |
 
 Còn 10 mục lidar thuần, giữ nguyên.
 
@@ -1433,6 +1433,111 @@ Bụi chỉ ~0,1 % số điểm ⇒ nếu mật độ sai 6 lần thì không th
 "n_points arm B > arm A"**, đừng tin là transform đã chạy.
 
 **Commit:** `feat(train): nối plume cache vào pipeline lidar-only`
+
+#### T14c. ĐÍNH CHÍNH 2026-11-30 — plan lệch thực tế ở ba chỗ
+
+Ghi lại sau khi đo lại code thật, để người đọc sau không tin bảng phía trên
+nguyên xi.
+
+**1. `gt_paste_stop_epoch` là `15`, không phải `-1`.**
+
+```
+mit/bevfusion/configs/nuscenes/default.yaml:3           gt_paste_stop_epoch: -1
+mit/bevfusion/configs/nuscenes/det/transfusion/secfpn/lidar/default.yaml:5   gt_paste_stop_epoch: 15
+mit/bevfusion/configs/nuscenes/default.yaml:82          stop_epoch: ${gt_paste_stop_epoch}
+```
+
+Nhánh LiDAR (đúng nhánh ta dùng) **ghi đè** `-1` thành `15`. Nghĩa là
+`ObjectPaste` **có chạy** ở epoch 0–14, và nó **cần** `dbinfos` thật. Không
+phải "bỏ cả hai phía" như bảng trên viết — phải **sinh dbinfos** hoặc
+**bỏ `ObjectPaste` ở cả hai arm** một cách có ý thức. Đây chính là lý do phát
+sinh ticket 13 (`sample_idx`).
+
+**2. `spray/ab_config.build_cfg` KHÔNG bỏ transform nào — nó trả nguyên 17 bước.**
+
+Đo thật:
+
+```
+$ python -c "from spray.ab_config import load_base_pipeline; ..."
+train_pipeline: 17 buoc
+  [0] LoadMultiViewImageFromFiles    [9] PointsRangeFilter
+  [1] LoadPointsFromFile            [10] ObjectRangeFilter
+  [2] LoadPointsFromMultiSweeps     [11] ObjectNameFilter
+  [3] LoadAnnotations3D             [12] ImageNormalize
+  [4] ObjectPaste                   [13] GridMask
+  [5] ImageAug3D                    [14] PointShuffle
+  [6] GlobalRotScaleTrans           [15] DefaultFormatBundle3D
+  [7] LoadBEVSegmentation           [16] Collect3D
+  [8] RandomFlip3D
+```
+
+`build_cfg` chỉ chèn `PlumeCacheTransform` sau `LoadAnnotations3D`; nó không
+lọc camera, không bỏ `LoadBEVSegmentation`, không bỏ `ObjectPaste`. Trong khi
+bảng phía trên nói phải bỏ **7** transform.
+
+Hệ quả: **`build_cfg` chưa đủ để chạy** — kernel `train_nuscenes/main.py` phải
+làm phần lọc, và **hiện nó chưa làm**. `missing_data()` (dòng 240-248) chỉ
+*kiểm tra sự hiện diện* của `dbinfos`/`maps` khi thấy tên transform trong
+pipeline, tức nó **đòi** hai thứ đó chứ không bỏ bước nào.
+
+Đây là việc còn hở, chưa có ticket. Phải chốt: bỏ transform ở đâu — trong
+`build_cfg` (một chỗ duy nhất, test `assert_one_difference` vẫn đúng vì bỏ
+giống nhau ở cả hai arm) hay trong kernel. **Nên làm trong `build_cfg`**, vì
+đó là nguồn duy nhất quyết định "bước nào", và bỏ ở cả hai arm nên bất biến
+"khác đúng một đường" vẫn giữ.
+
+**3. `use_camera` không được xử lý ở đâu cả.**
+
+```
+mit/bevfusion/configs/nuscenes/default.yaml:50   use_camera: true
+$ grep -c use_camera kaggle/train_nuscenes/main.py
+0
+```
+
+Bảng trên nói "config đã `use_camera: false`" — **sai cho file này**. Đó là
+config của nhánh LiDAR (`secfpn/lidar/default.yaml`) chỉ đặt
+`model.encoders.camera: null`; nó **không** đặt `use_camera`, nên kế thừa
+`true` từ base. Chừng nào pipeline còn `LoadMultiViewImageFromFiles`, cờ này
+còn đòi ảnh — mà checkpoint lidar-only có **0** key `encoders.camera`.
+
+Nên việc bỏ transform camera **không phải tuỳ chọn cho gọn**, mà là **bắt buộc
+để chạy được**.
+
+**4. `mini_lidar.yaml` — quyết định ở "Câu hỏi mở" số 6 CHƯA được làm.**
+
+Plan chốt: *"VIẾT RIÊNG
+`configs/nuscenes/det/transfusion/secfpn/lidar/mini_lidar.yaml`"* (user,
+2026-11-27). Đo thật:
+
+```
+$ ls mit/bevfusion/configs/nuscenes/det/transfusion/secfpn/lidar/
+default.yaml  pointpillars.yaml  voxelnet.yaml  voxelnet_0p075.yaml
+                ← KHONG co mini_lidar.yaml
+```
+
+Và `spray/ab_config.CONFIG_PATH = "mit/bevfusion/configs/nuscenes/default.yaml"`
+— tức **config base**, trong khi kernel `train_nuscenes/main.py:455` nạp chain
+`model0` = `secfpn/lidar/voxelnet_0p075.yaml`. Hai bên đọc **hai file khác
+nhau**.
+
+Hệ quả: pipeline mà `build_cfg` trả về (17 bước, có camera + map) không phải
+pipeline mà model `model0` mong đợi. Việc này phải chốt trước khi smoke:
+
+- [ ] hoặc tạo `mini_lidar.yaml` kế thừa `voxelnet_0p075.yaml` và bỏ 7
+      transform trong đó, rồi `ab_config.CONFIG_PATH` trỏ vào nó;
+- [ ] hoặc giữ `ab_config` đọc base config và làm phần lọc bằng code (như mục
+      2). Nhưng khi đó phải **chứng minh** pipeline sau lọc khớp cái mà
+      `voxelnet_0p075.yaml` chain cần — không được để hai nguồn sự thật.
+
+**Việc phải làm trước T21b (smoke trên Mini):**
+
+- [ ] `build_cfg` bỏ 7 transform (danh sách ở bảng trên) ở **cả** hai arm;
+- [ ] đặt `use_camera: False` trong config trả về;
+- [ ] test: đếm pipeline sau lọc = 11 bước (17 − 7 + 1 plume ở arm B);
+- [ ] test: arm A và arm B vẫn khác đúng một đường sau khi lọc;
+- [ ] quyết định dứt điểm `ObjectPaste`: hoặc sinh dbinfos (ticket 13) rồi
+      giữ, hoặc bỏ ở cả hai arm và ghi lý do. **Không** để trạng thái "có
+      trong pipeline nhưng thiếu dữ liệu".
 
 ---
 
@@ -2243,6 +2348,25 @@ $PY -m pytest -q 2>&1 | tail -3
 
 > Số test trong bảng là **kỳ vọng**, không phải ràng buộc: nếu một task viết thêm test thì
 > mốc tăng lên. Điều bắt buộc là **0 failed** và không có `skipped`.
+
+#### Số test THẬT, đo 2026-11-30 (`355 passed`)
+
+Bảng trên là kỳ vọng viết 26–28/11 và **đã lỗi thời**. Số đo thật:
+
+| mốc | commit | đo được |
+|---|---|---|
+| ticket 08 (pseudo + folds) | `785187f` | `259 passed` |
+| ticket 09 (ab_config) | `1709df2` | `269 passed` |
+| ticket 10 (train kernel) + fix BasePoints | `07277fa` | `283 passed` |
+| ticket 11 (scene token + frame_index) | `bf5b984` | `289 passed` |
+| ticket 12 (scene_map + prepare kernel) | `af6c885` | `302 passed` |
+| T20b (kaggle_code_sync) | `32b0c71` | `328 passed` |
+| probe kernel (kiểm dữ liệu trước khi đốt GPU) | `d3e733f` | `336 passed` |
+| `--steps` + `--skip-ops` | `40d19e8` | `355 passed` |
+| ticket 13 (patch_dbinfos) | *(đang làm)* | `370 passed` kỳ vọng |
+
+Chênh lệch lớn vì mỗi ticket viết nhiều test hơn kỳ vọng (vd ticket 09 kỳ vọng
++5, thực tế +10).
 
 **Bốn invariant phải đúng ở mọi thời điểm** (nếu sai là đã hỏng thứ khác):
 
