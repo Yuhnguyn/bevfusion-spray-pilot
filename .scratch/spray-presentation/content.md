@@ -198,17 +198,17 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 10 — Đối chiếu generator vs spray thật (layout: 3 line chart + takeaway) — ✱ SỬA
+## SLIDE 10 — Đối chiếu generator vs spray thật (layout: 3 line chart + takeaway) — ✱ v2: 9 tốc độ §7b
 
-- **Kicker:** Generator vs spray thật · đo 2026-11-28
+- **Kicker:** Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác
 - **Tiêu đề:** Đối chiếu đặc trưng với bảng đo
-- **Lead:** Vế thật: RoadSpray Crafter static, 3.858 frame. Vế sinh: generator mặc định, 8 seed, CI95 bootstrap. Cùng hộp đo 18–38 m sau mặt đuôi xe, cùng operator DBSCAN như paper §III-A; Δ = d_step = |v|·Δt đúng định nghĩa paper.
-- **3 line chart (nổi bật — thay bảng Paper ↔ repo cũ):**
-  - `[IMG chart-cpf.png]` — Số cụm/frame: thật 7,7 / 26,1 / 16,9 vs sinh 2,8 / 5,8 / 3,9 → **thiếu 0,22–0,36×**
-  - `[IMG chart-pts.png]` — Điểm/cụm p50: thật 6 / 7 / 8 vs sinh 6 / 7 / 6,5 → **khớp 1,00×**
-  - `[IMG chart-radius.png]` — Bán kính cụm p50: thật 0,31–0,35 m vs sinh 0,33–0,39 m → **lệch 0,77–1,04×**
-- **Takeaway:** Generator đúng **mật độ điểm mỗi cụm** và cỡ cụm; thiếu **số cụm**. Cơ chế hụt nằm ở `cluster_rate`, không phải `p_det`. Số @100 km/h là số so được trực tiếp với paper (Fig. 4, 10, 11 đều ở 100 km/h).
-- **Nguồn:** docs/measurements/generator-vs-real-features.md (nhánh scorecard-paper) · `.scratch/tmp/features_delta_dstep.json`
+- **Lead:** Vế thật: 81 bag receding Crafter_static, Δ = d_step chính xác theo từng tốc độ (1,389–3,611 m), 9 tốc độ. Vế sinh: generator mặc định, 8 seed, CI95 bootstrap. Cùng hộp đo 18–38 m sau mặt đuôi xe, cùng operator DBSCAN như paper §III-A.
+- **3 line chart (số từ §7b — bảng 9 tốc độ Δ=d_step chính xác):**
+  - `[IMG chart-cpf.png]` — Số cụm/frame: thật dốc tới 80 (27,5), plateau 24,7–27,3 @90–110, giảm @120–130; sinh phẳng 2,9–5,4 → **thiếu 0,15–0,36×**, tệ nhất @110
+  - `[IMG chart-pts.png]` — Điểm/cụm p50: **khớp mọi tốc độ, lệch ≤ 1 điểm**
+  - `[IMG chart-radius.png]` — Bán kính p50: thật **tăng +70%** theo tốc độ (0,46→0,78 m); sinh phẳng 0,40–0,69, lệch nhất @120–130 (1,2–1,5×)
+- **Takeaway:** Generator thiếu số cụm, không thiếu điểm/cụm — đúng ở cả 9 tốc độ; cơ chế hụt nằm ở `cluster_rate`, không phải `p_det`. Đường thật không đơn điệu (đỉnh @80 → plateau @90–110 → giảm @120–130): nhiễu giữa tốc độ kề nhau lớn hơn bước nội suy bảng cal — căn cứ đo lại bảng cal thay vì tin nội suy. Số @100 km/h so được trực tiếp với paper (Fig. 4, 10, 11).
+- **Nguồn:** docs/measurements/generator-vs-real-features.md §7b (commit 23f2452) · .scratch/tmp/features_delta_dstep_gen9.json
 
 ---
 

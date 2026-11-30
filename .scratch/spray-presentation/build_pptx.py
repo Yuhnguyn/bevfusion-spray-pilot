@@ -477,29 +477,21 @@ def s_step2():
 def s10_charts():
     s = new_slide()
     header(s, "Phần 2 · Đối chiếu")
-    kicker(s, 0.95, "Generator vs spray thật · đo 2026-11-28")
+    kicker(s, 0.95, "Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác")
     title(s, 1.18, "Đối chiếu đặc trưng với bảng đo", size=34)
-    lead(s, 1.80, "Vế thật: RoadSpray Crafter static, 3.858 frame. Vế sinh: generator mặc "
-                  "định, 8 seed, CI95 bootstrap. Cùng hộp đo 18–38 m sau mặt đuôi xe, cùng "
-                  "operator DBSCAN như paper §III-A; Δ = d_step = |v|·Δt.", w=11.2, size=11)
-    charts = [("chart-cpf.png", "Số cụm/frame", "thật 7,7 / 26,1 / 16,9 vs sinh 2,8 / 5,8 / 3,9 (thiếu 0,22–0,36×)"),
-              ("chart-pts.png", "Điểm/cụm p50", "thật 6 / 7 / 8 vs sinh 6 / 7 / 6,5 (khớp 1,00×)"),
-              ("chart-radius.png", "Bán kính p50", "thật 0,31–0,35 m vs sinh 0,33–0,39 m (lệch 0,77–1,04×)")]
+    lead(s, 1.78, "Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng "
+                  "hộp đo 18–38 m sau mặt đuôi xe.", w=11.2, size=11)
+    charts = ["chart-cpf.png", "chart-pts.png", "chart-radius.png"]
     cw, gap = 3.72, 0.29
-    for i, (img, lab, cap) in enumerate(charts):
+    for i, img in enumerate(charts):
         x = ML + i * (cw + gap)
-        card(s, x, 2.82, cw, 3.24, fill=WHITE)
-        s.shapes.add_picture(str(HERE / img), Inches(x + 0.14), Inches(2.94),
-                             Inches(cw - 0.28), Inches(2.26))
-        text(s, x + 0.18, 5.28, cw - 0.36, 0.70,
-             [(f"{lab} — ", {"bold": True, "color": BLUEINK}), (cap, {})],
-             size=8.5, color=MUTED, spacing=1.35)
-    card(s, ML, 6.22, CW, 0.68, fill=PALE, line=None, accent=BLUE)
-    text(s, ML + 0.22, 6.30, CW - 0.44, 0.52,
-         [("Generator đúng mật độ điểm mỗi cụm và cỡ cụm; thiếu số cụm", {"bold": True}),
-          (" — cơ chế hụt nằm ở cluster_rate, không phải p_det. Số @100 km/h so được trực "
-           "tiếp với paper (Fig. 4, 10, 11 đều ở 100 km/h).", {})],
-         size=10.5, color=INK, spacing=1.4)
+        card(s, x, 2.22, cw, 3.62, fill=WHITE)
+        s.shapes.add_picture(str(HERE / img), Inches(x + 0.12), Inches(2.34),
+                            width=Inches(cw - 0.24))
+    card(s, ML, 6.02, CW, 0.58, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.22, 6.15, CW - 0.44, 0.34,
+         [("Thiếu số cụm — không thiếu điểm/cụm.", {"bold": True}),
+          (" Hụt ở cluster_rate, không phải p_det.", {})], size=12, color=INK)
     footer(s, "Phần 2 · Đối chiếu generator và spray thật")
 
 

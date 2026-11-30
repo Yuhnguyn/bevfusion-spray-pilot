@@ -255,8 +255,8 @@ h2{font-size:46px;line-height:1.05;letter-spacing:-.05em;font-weight:700;margin:
 #progress{position:fixed;top:0;left:0;height:3px;background:var(--blue);z-index:8;width:0;transition:width .2s}
 
 /* charts slide */
-.chart-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-top:18px}
-.chart-grid figure{background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px;margin:0;display:flex;flex-direction:column}
+.chart-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:22px}
+.chart-grid figure{background:#fff;border:1px solid var(--line);border-radius:15px;padding:8px;margin:0;display:flex;flex-direction:column}
 .chart-grid img{width:100%;object-fit:contain;border-radius:6px}
 .chart-grid figcaption{font-size:11.5px;line-height:1.45;color:var(--muted);padding-top:8px}
 .chart-grid figcaption b{color:var(--blue-ink);font-weight:600}
@@ -541,15 +541,15 @@ points_out = real_remaining + detections</div>
   <!-- 10 · PAPER VS REPO -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
-    <div class="kicker">Generator vs spray thật · đo 2026-11-28</div>
+    <div class="kicker">Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác</div>
     <h2>Đối chiếu đặc trưng với bảng đo</h2>
-    <p class="lead">Vế thật: RoadSpray Crafter static, 3.858 frame. Vế sinh: generator mặc định, 8 seed, CI95 bootstrap. Cùng hộp đo 18–38 m sau mặt đuôi xe, cùng operator DBSCAN như paper §III-A; Δ = d_step = |v|·Δt đúng định nghĩa paper.</p>
+    <p class="lead">Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng hộp đo 18–38 m sau mặt đuôi xe.</p>
     <div class="chart-grid">
-      <figure><img src="chart-cpf.png" alt="Số cụm mỗi frame theo tốc độ"><figcaption><b>Số cụm/frame</b> — thật 7,7 / 26,1 / 16,9 vs sinh 2,8 / 5,8 / 3,9 → thiếu 0,22–0,36×</figcaption></figure>
-      <figure><img src="chart-pts.png" alt="Điểm mỗi cụm theo tốc độ"><figcaption><b>Điểm/cụm p50</b> — thật 6 / 7 / 8 vs sinh 6 / 7 / 6,5 → khớp 1,00×</figcaption></figure>
-      <figure><img src="chart-radius.png" alt="Bán kính cụm theo tốc độ"><figcaption><b>Bán kính p50</b> — thật 0,31–0,35 m vs sinh 0,33–0,39 m → lệch 0,77–1,04×</figcaption></figure>
+      <figure><img src="chart-cpf.png" alt="Số cụm mỗi frame theo tốc độ"></figure>
+      <figure><img src="chart-pts.png" alt="Điểm mỗi cụm theo tốc độ"></figure>
+      <figure><img src="chart-radius.png" alt="Bán kính cụm theo tốc độ"></figure>
     </div>
-    <div class="takeaway"><b>Generator đúng mật độ điểm mỗi cụm và cỡ cụm; thiếu số cụm</b> — cơ chế hụt nằm ở <code style='white-space:nowrap'>cluster_rate</code>, không phải <code style='white-space:nowrap'>p_det</code>. Số @100 km/h so được trực tiếp với paper (Fig. 4, 10, 11 đều ở 100 km/h).</div>
+    <div class="takeaway"><b>Thiếu số cụm — không thiếu điểm/cụm.</b> Hụt ở <code style='white-space:nowrap'>cluster_rate</code>, không phải <code style='white-space:nowrap'>p_det</code>.</div>
     <div class="ft"><span>Phần 2 · Đối chiếu generator và spray thật</span><span class="pg"></span></div>
   </section>
 
