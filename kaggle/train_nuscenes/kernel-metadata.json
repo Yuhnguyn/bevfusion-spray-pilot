@@ -10,10 +10,13 @@
   "enable_internet": true,
   "keywords": [],
   "dataset_sources": [
+    "aadimator/nuscenes-mini",
     "nguynhuy9669/bevfusion-spray-pilot-code",
     "nguynhuy9669/sspp-gate-c-code"
   ],
   "competition_sources": [],
-  "kernel_sources": [],
+  "kernel_sources": [
+    "nguynhuy9669/bevfusion-prepare-nuscenes-infos-and-plume-cache"
+  ],
   "model_sources": []
 }

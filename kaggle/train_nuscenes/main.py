@@ -24,13 +24,20 @@ Marker để grep trong log:
 * ``DRY_RUN_OK ...`` / ``DRY_RUN_SYNTHETIC ...``
 * ``MISSING_DATA <tên> <đường dẫn>`` cho từng thứ thiếu, rồi ``SystemExit(2)``
 * ``CODE_STALE <chi tiết>`` khi code dataset là bản cũ, thiếu ``spray.ab_config``
-* ``AB_CACHE ... empty=<e>``; ``e > 0`` ⇒ ``SystemExit(3)`` (plume rỗng tức là
-  arm B trùng arm A, chạy tiếp chỉ tốn GPU)
+* ``AB_CACHE ... empty=<e>``; chỉ ``e == tokens`` (toàn bộ rỗng) mới
+  ``SystemExit`` — cache hỏng thì plume không vào được model. ``0 < e < tokens``
+  là **bình thường** trên Mini: phần lớn frame là đường trống, không có xe chạy
+  trước trong 50 m nên không có gì để bơm. Đo được: 180/323 frame rỗng (2026-11-30)
+* ``AB_POWER plume_frames=<k>/<n> ratio=<r>`` — arm B nhận augmentation trên bao
+  nhiêu phần trăm frame. Con số này phải vào báo cáo: ``r`` thấp nghĩa là công
+  suất thí nghiệm thấp, **không** phải thí nghiệm sai
+* ``AB_PLUME_COVERAGE steps=<n> batches_partial=<k> ratio=<r>`` — cùng thông tin
+  nhưng đo trong lúc train, theo batch
 
 Đây là kernel **một arm**: phép so sánh A/B là so hai lần push (cùng seed, cùng
-ngân sách — ``TRAIN_SPEC``). Bằng chứng "plume vào được model" nằm ngay trong
-lần chạy này: mỗi token của batch phải có cache **không rỗng**, và số điểm của
-batch được in ở mỗi mốc log để đối chiếu với lần push của arm kia.
+ngân sách — ``TRAIN_SPEC``). Bằng chứng "plume vào được model" nằm trong lần chạy
+này: ``AB_POWER`` cho biết bao nhiêu frame có plume thật, và ``AB_STEP`` in số
+điểm plume của batch đầu tiên để đối chiếu với lần push của arm kia.
 """
 
 from __future__ import annotations
@@ -207,12 +214,46 @@ def resolve_checkpoint(explicit, repo=REPO):
 
 
 def data_paths(args, repo=REPO):
-    """``ann_file`` / ``data_root`` / đường dẫn cache, theo config vendor."""
+    """``ann_file`` / ``data_root`` / đường dẫn cache, theo config vendor.
+
+    Bốn artifact của bước prepare (``nuscenes_infos_train.pkl``, ``dbinfos``,
+    ``scene_map.pkl``, ``plume_cache/``) nằm trong **output của kernel prepare**,
+    không nằm trong cây repo. Kernel này khai báo kernel đó ở ``kernel_sources``,
+    nên Kaggle mount nó dưới ``/kaggle/input/<slug>/``. Vì vậy ngoài ``repo``
+    phải quét ``/kaggle/input`` — cùng lý do với ``resolve_checkpoint``.
+
+    Quét theo tên file cụ thể chứ không theo thư mục: ``/kaggle/input`` còn chứa
+    nuScenes gốc (``v1.0-mini/``) và code dataset, nên ``rglob("nuscenes_*")``
+    sẽ bắt nhầm. Điều kiện là file infos phải **nằm cạnh** ``dbinfos`` — hai thứ
+    đó luôn được sinh cùng một lần chạy prepare.
+    """
     from spray.ab_config import DEFAULT_CACHE_PATH  # numpy+yaml, không cần mmcv
 
-    root = pathlib.Path(args.data_root) if args.data_root else repo / "data" / "nuscenes"
+    def prepared_dirs():
+        """Thư mục có cả infos train lẫn dbinfos, ưu tiên ``repo/data``."""
+        for base in (repo / "data" / "nuscenes", pathlib.Path("/kaggle/input")):
+            if not base.is_dir():
+                continue
+            for infos in sorted(base.rglob("nuscenes_infos_train.pkl")):
+                directory = infos.parent
+                if (directory / "nuscenes_dbinfos_train.pkl").is_file():
+                    yield directory
+
+    if args.data_root:
+        root = pathlib.Path(args.data_root)
+    elif args.ann_file:
+        root = pathlib.Path(args.ann_file).parent
+    else:
+        root = next(prepared_dirs(), repo / "data" / "nuscenes")
+
     ann = pathlib.Path(args.ann_file) if args.ann_file else root / "nuscenes_infos_train.pkl"
-    cache = pathlib.Path(args.plume_cache) if args.plume_cache else repo / DEFAULT_CACHE_PATH
+    if args.plume_cache:
+        cache = pathlib.Path(args.plume_cache)
+    else:
+        # Cache đi kèm thư mục prepared; ``DEFAULT_CACHE_PATH`` chỉ là mặc định
+        # trong repo, dùng khi không tìm thấy bản mount từ kernel prepare.
+        mounted = root / "plume_cache" / "nuscenes_train.npz"
+        cache = mounted if mounted.is_file() else repo / DEFAULT_CACHE_PATH
     return root, ann, cache
 
 
@@ -252,9 +293,13 @@ def missing_data(args, root, ann, cache):
 def check_plume_cache(args, ann, cache):
     """``PlumeCache.get`` cho **mọi** token của dataset; đếm token rỗng.
 
-    Token rỗng nghĩa là frame đó không có plume, tức là arm B = arm A trên
-    frame ấy; tổng thể arm B thua arm A một cách âm thầm. Vì thế ``empty > 0``
-    là điều kiện dừng, không phải cảnh báo.
+    Token rỗng nghĩa là frame đó không có plume, tức là arm B = arm A trên frame
+    ấy. Trên Mini chuyện này là **bình thường**: 180/323 frame không có xe chạy
+    trước trong 50 m nên không có gì để bơm. Vì thế ``empty > 0`` **không** phải
+    điều kiện dừng — chỉ ``empty == tokens`` mới là (cache hỏng hoàn toàn).
+
+    Cái phải báo là **tỉ lệ**: bao nhiêu phần trăm frame thật sự nhận
+    augmentation. Con số đó quyết định công suất thí nghiệm, và phải vào báo cáo.
     """
     if args.arm != "B":
         return {"tokens": 0, "in_cache": 0, "empty": 0, "path": "none"}
@@ -411,8 +456,18 @@ def boot(args):
             spec["warmup_iters"],
         )
     )
-    if not args.dry_run and report["empty"] > 0:
-        raise SystemExit(3)
+    if not args.dry_run and report["tokens"] > 0 and report["empty"] == report["tokens"]:
+        raise SystemExit(
+            "AB_CACHE_ALL_EMPTY tokens=%d — every frame has an empty plume; "
+            "cache is broken, not merely sparse" % report["tokens"]
+        )
+    if report["tokens"]:
+        plume_frames = report["tokens"] - report["empty"]
+        log(
+            "AB_POWER plume_frames=%d/%d ratio=%.3f — arm B receives augmentation "
+            "on this share of frames; the rest are arm A by construction"
+            % (plume_frames, report["tokens"], plume_frames / report["tokens"])
+        )
 
     bootstrap.install_env()
     toolchain = bootstrap.choose_toolchain()
@@ -682,6 +737,12 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
     torch.cuda.reset_peak_memory_stats()
     iterator = iter(loader)
     done = 0
+    # Đếm độ phủ plume trong lúc train: ``empty > 0`` KHÔNG phải lỗi trên Mini
+    # (phần lớn frame là đường trống), nhưng người đọc kết quả phải biết arm B
+    # thực sự nhận augmentation trên bao nhiêu phần trăm batch.
+    plume_steps = 0
+    plume_partial = 0
+    plume_points_seen = 0
     for step in range(spec["max_iters"]):
         try:
             batch = next(iterator)
@@ -691,13 +752,23 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
 
         tokens = tokens_in_batch(batch.get("metas"))
         counts = point_counts(batch["points"])
+        injected = None
         if args.arm == "B" and cache is not None:
             injected = [int(cache.get(token).shape[0]) for token in tokens]
-            if not all(value > 0 for value in injected):
+            # Frame không có plume là **hợp lệ**: Mini phần lớn là đường trống,
+            # không có xe chạy trước trong 50 m nên không có gì để bơm. Chỉ cả
+            # batch rỗng mới chứng minh cache hỏng — lúc đó arm B ≡ arm A thật.
+            empty_in_batch = sum(1 for value in injected if value == 0)
+            plume_steps += 1
+            if empty_in_batch == len(injected):
                 raise SystemExit(
-                    "AB_FAILED plume_empty step=%d tokens=%s plume=%s — arm B "
-                    "would equal arm A on this batch" % (step + 1, tokens, injected)
+                    "AB_FAILED plume_empty step=%d tokens=%s plume=%s — every "
+                    "frame in this batch is empty, so arm B equals arm A"
+                    % (step + 1, tokens, injected)
                 )
+            if empty_in_batch:
+                plume_partial += 1
+            plume_points_seen += sum(injected)
 
         batch = scatter(batch, [device_index])[0]
         started = time.perf_counter()
@@ -739,6 +810,13 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
         str(out),
     )
     log("peak_gb=%.2f" % (torch.cuda.max_memory_allocated() / float(1 << 30)))
+    if plume_steps:
+        log(
+            "AB_PLUME_COVERAGE steps=%d batches_partial=%d ratio=%.3f "
+            "plume_points_total=%d — batches where at least one frame was empty"
+            % (plume_steps, plume_partial, plume_partial / plume_steps,
+               plume_points_seen)
+        )
     log(
         "AB_TRAIN_OK arm=%s steps=%d ckpt=%s size=%d"
         % (args.arm, done, out, out.stat().st_size)

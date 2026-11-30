@@ -73,10 +73,20 @@ def test_kernel_metadata_is_valid():
 
 
 def test_kernel_metadata_cites_sources():
-    sources = _metadata()["dataset_sources"]
+    metadata = _metadata()
+    sources = metadata["dataset_sources"]
 
     assert "nguynhuy9669/bevfusion-spray-pilot-code" in sources
     assert "nguynhuy9669/sspp-gate-c-code" in sources
+    # nuScenes gốc: `info["lidar_path"]` là đường dẫn tương đối, dataloader cần
+    # dataset này để đọc `.bin`.
+    assert "aadimator/nuscenes-mini" in sources
+    # Bốn artifact prepare (infos, dbinfos, scene_map, plume_cache) sống trong
+    # output của kernel prepare, mount qua `kernel_sources` — không có nó thì
+    # `data_paths` không tìm được gì và kernel dừng ở MISSING_DATA.
+    assert metadata["kernel_sources"] == [
+        "nguynhuy9669/bevfusion-prepare-nuscenes-infos-and-plume-cache"
+    ]
 
 
 def test_task_args_parse():
@@ -138,3 +148,49 @@ def test_main_has_the_four_plan_markers():
 def test_main_py_compiles():
     py_compile.compile(str(MAIN), doraise=True)
     py_compile.compile(str(BOOTSTRAP), doraise=True)
+
+
+# --- ticket 13 follow-up: plume rỗng là bình thường, không phải lỗi ---------
+def test_empty_plume_does_not_abort_the_run():
+    """``empty > 0`` không được là điều kiện dừng.
+
+    Đo được trên nuScenes Mini (kernel prepare v4, 2026-11-30):
+    ``PLUME_CACHE tokens=323 points=2518 empty=180``. 180/323 frame (56%) không
+    có xe chạy trước trong 50 m nên plume rỗng — đó là **đặc tính dữ liệu**,
+    không phải cache hỏng. Bản trước của kernel thoát với ``SystemExit(3)`` khi
+    ``empty > 0``, nên không train được trên Mini.
+
+    Hợp đồng mới: chỉ ``empty == tokens`` (toàn bộ rỗng ⇒ cache hỏng thật) mới
+    dừng. Test bằng AST để khẳng định **cấu trúc** điều kiện, vì máy này không
+    import được ``main.py`` (cần mmcv/mmdet3d).
+    """
+    import ast
+
+    tree = ast.parse(MAIN.read_text())
+    guards = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        text = ast.unparse(node.test)
+        if "report" in text and "empty" in text:
+            guards.append((text, ast.unparse(node.body[0]) if node.body else ""))
+    assert guards, "không tìm thấy điều kiện nào của report['empty']"
+    # Phải có đúng một guard, và nó phải so empty với tokens
+    assert len(guards) == 1, guards
+    condition, body = guards[0]
+    assert "tokens" in condition, (
+        "guard phải so empty với tokens (toàn bộ rỗng), không phải 'empty > 0'; "
+        f"đang là: {condition}"
+    )
+    assert "SystemExit" in body
+
+
+def test_plume_coverage_is_reported():
+    """Phải in tỉ lệ phủ plume — con số quyết định công suất thí nghiệm."""
+    text = MAIN.read_text()
+    assert "AB_POWER" in text, "thiếu AB_POWER: người đọc không biết % frame có plume"
+    assert "AB_PLUME_COVERAGE" in text, "thiếu AB_PLUME_COVERAGE: không đo được lúc train"
+    # Và phải nói rõ rỗng là bình thường, để lần sau không ai "sửa" lại thành lỗi
+    assert "180/323" in text, (
+        "docstring phải ghi con số đo được, nếu không người sau lại tưởng empty>0 là bug"
+    )
