@@ -31,6 +31,7 @@ sys.path.insert(0, str(REPO))
 
 from scripts.patch_dbinfos import (  # noqa: E402
     boxes_to_corners_3d,
+    load_infos,
     points_in_rbbox,
     write_gt_database,
 )
@@ -347,3 +348,88 @@ def test_matches_the_vendored_box_np_ops_bit_for_bit():
         ),
         atol=1e-5,
     )
+
+
+# --- 13 ------------------------------------------------------------------
+def test_load_infos_accepts_the_nuscenes_dict_wrapper(tmp_path):
+    """nuScenes ghi ``dict(infos=[...], metadata=...)``, SSPP ghi thẳng list.
+
+    Vendor ``nuscenes_converter.py:105,114`` dùng ``dict(infos=..., metadata=...)``.
+    Lặp qua dict đó sẽ nhận **khoá dạng chuỗi** thay vì info dict, và lỗi hiện ra
+    là ``AttributeError: 'str' object has no attribute 'get'``.
+
+    Đây đúng là lỗi đã làm kernel prepare v2 chết (2026-11-30,
+    ``patch_dbinfos.py:203``), và test cục bộ **không** bắt được vì nó dựng list
+    trực tiếp.
+    """
+    box = _box()
+    info = {"token": "t1", "lidar_path": "a.bin", "gt_boxes": box,
+            "gt_names": np.array(["car"])}
+    wrapped = tmp_path / "wrapped.pkl"
+    plain = tmp_path / "plain.pkl"
+    with wrapped.open("wb") as handle:
+        pickle.dump({"infos": [info], "metadata": {"version": "v1.0-mini"}}, handle)
+    with plain.open("wb") as handle:
+        pickle.dump([info], handle)
+
+    got_wrapped = load_infos(wrapped)
+    got_plain = load_infos(plain)
+    # So từng trường, không so cả dict: `gt_boxes` là numpy array nên `==` trên
+    # dict cho ValueError ("truth value ... ambiguous").
+    for got in (got_wrapped, got_plain):
+        assert len(got) == 1
+        assert got[0]["token"] == "t1"
+        assert got[0]["lidar_path"] == "a.bin"
+        np.testing.assert_array_equal(got[0]["gt_boxes"], box)
+        assert got[0]["gt_names"].tolist() == ["car"]
+
+
+def test_load_infos_rejects_a_dict_without_infos_key(tmp_path):
+    """Dict lạ phải dừng với marker grep được, không đi tiếp rồi nổ khó hiểu."""
+    bad = tmp_path / "bad.pkl"
+    with bad.open("wb") as handle:
+        pickle.dump({"metadata": {"version": "v1.0-mini"}}, handle)
+
+    with pytest.raises(SystemExit, match="DBINFOS_BAD_INFOS"):
+        load_infos(bad)
+
+
+# --- 14 ------------------------------------------------------------------
+def test_main_runs_end_to_end_on_a_nuscenes_style_pickle(tmp_path, capsys):
+    """Chạy qua ``main()`` với pickle dạng nuScenes — đúng đường kernel đi.
+
+    Test 5-11 gọi ``write_gt_database`` trực tiếp nên **không** đi qua bước đọc
+    file. Lỗi ``'str' object has no attribute 'get'`` chỉ lộ ở đây, và chỉ khi
+    pickle là dict dạng nuScenes. Đây là bài học từ kernel v2.
+    """
+    from scripts.patch_dbinfos import main as patch_main
+
+    box = _box(center=(0.0, 0.0, 0.0))
+    points = np.array([[0.0, 0.0, 0.5], [0.2, 0.1, 0.5]], dtype=np.float32)
+    _lidar_file(tmp_path / "a.bin", points)
+    infos_path = tmp_path / "nuscenes_infos_train.pkl"
+    with infos_path.open("wb") as handle:
+        pickle.dump(
+            {
+                "infos": [
+                    {"token": "tok9", "lidar_path": "a.bin", "gt_boxes": box,
+                     "gt_names": np.array(["car"])}
+                ],
+                "metadata": {"version": "v1.0-mini"},
+            },
+            handle,
+        )
+
+    rc = patch_main([
+        "--infos", str(infos_path),
+        "--dataset-root", str(tmp_path),
+        "--out-dir", str(tmp_path / "out"),
+        "--extra-tag", "nuscenes",
+    ])
+
+    assert rc == 0
+    assert (tmp_path / "out" / "nuscenes_dbinfos_train.pkl").is_file()
+    out = capsys.readouterr().out
+    assert "DBINFOS_OK" in out
+    assert "classes=1" in out
+    assert "points=2" in out

@@ -176,6 +176,53 @@ def _load_points(path: Path) -> np.ndarray:
     return raw.reshape(-1, 1)
 
 
+def load_infos(path: Path) -> list[dict]:
+    """Đọc file infos, trả **list** info dict.
+
+    Hai định dạng tồn tại trong repo, và script này phải nhận cả hai:
+
+    - **nuScenes** (vendor ``nuscenes_converter.py:105,114``) ghi
+      ``dict(infos=[...], metadata={"version": ...})``;
+    - **SSPP** (``scripts/build_sspp_pseudo_boxes.py``) ghi thẳng ``[...]``.
+
+    Lặp qua một ``dict`` sẽ nhận **khoá dạng chuỗi** thay vì info dict, triệu
+    chứng là ``AttributeError: 'str' object has no attribute 'get'`` — đúng lỗi
+    đã làm kernel prepare v2 chết (2026-11-30, ``patch_dbinfos.py:203``). Test
+    cục bộ không bắt được vì nó dựng ``list`` trực tiếp, còn nuScenes thật đi qua
+    converter của vendor.
+    """
+    with open(path, "rb") as handle:
+        payload = pickle.load(handle)
+
+    if isinstance(payload, dict):
+        if "infos" not in payload:
+            raise SystemExit(
+                f"DBINFOS_BAD_INFOS {path}: dict nhưng thiếu khoá 'infos' "
+                f"(có {sorted(payload)})"
+            )
+        infos = payload["infos"]
+    elif isinstance(payload, list):
+        infos = payload
+    else:
+        raise SystemExit(
+            f"DBINFOS_BAD_INFOS {path}: cần list hoặc dict, "
+            f"thực tế {type(payload).__name__}"
+        )
+
+    if not isinstance(infos, list):
+        raise SystemExit(
+            f"DBINFOS_BAD_INFOS {path}: 'infos' phải là list, "
+            f"thực tế {type(infos).__name__}"
+        )
+    for index, info in enumerate(infos):
+        if not isinstance(info, dict):
+            raise SystemExit(
+                f"DBINFOS_BAD_INFOS {path}: infos[{index}] là "
+                f"{type(info).__name__}, cần dict"
+            )
+    return infos
+
+
 def write_gt_database(
     infos: list[dict],
     dataset_root: Path,
@@ -299,8 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.infos.is_file():
         raise SystemExit(f"DBINFOS_MISSING_INFOS {args.infos}")
 
-    with open(args.infos, "rb") as handle:
-        infos = pickle.load(handle)
+    infos = load_infos(args.infos)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     write_gt_database(infos, args.dataset_root, args.out_dir, args.extra_tag)
