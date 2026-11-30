@@ -253,6 +253,36 @@ h2{font-size:46px;line-height:1.05;letter-spacing:-.05em;font-weight:700;margin:
 #nav button{width:36px;height:36px;border-radius:50%;border:1px solid #d9d2cb;background:var(--paper);color:var(--ink);font-size:17px;cursor:pointer}
 #nav button:hover{background:var(--pale)}
 #progress{position:fixed;top:0;left:0;height:3px;background:var(--blue);z-index:8;width:0;transition:width .2s}
+
+/* charts slide */
+.chart-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-top:18px}
+.chart-grid figure{background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px;margin:0;display:flex;flex-direction:column}
+.chart-grid img{width:100%;object-fit:contain;border-radius:6px}
+.chart-grid figcaption{font-size:11.5px;line-height:1.45;color:var(--muted);padding-top:8px}
+.chart-grid figcaption b{color:var(--blue-ink);font-weight:600}
+/* video slide */
+.vid-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-top:18px}
+.vid-grid figure{background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px;margin:0}
+.vid-grid video{width:100%;display:block;border-radius:8px;background:#111}
+.vid-grid figcaption{font-size:11.5px;line-height:1.45;color:var(--muted);padding-top:8px}
+.vid-grid figcaption b{color:var(--ink)}
+/* eval slide */
+.rows17{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.rowcard{background:#fff;border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:0 12px 12px 0;padding:11px 14px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.rowcard b{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}
+.rowcard b em{font-style:normal;color:var(--blue-ink);font-family:"IBM Plex Mono",monospace;font-size:11px}
+.chiprow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chiprow .chip{padding:6px 12px;font-size:11px;font-family:"IBM Plex Mono",monospace}
+/* mini measurement table (step 2) */
+.mini-table{margin-top:12px;background:#fff;border:1px solid var(--line);border-radius:11px;padding:8px 10px}
+.mini-table table{width:100%;border-collapse:collapse;font-size:10.5px;font-family:"IBM Plex Mono",monospace}
+.mini-table td,.mini-table th{padding:4px 3px;text-align:center;border-bottom:1px solid var(--line)}
+.mini-table tr:last-child td{border-bottom:0}
+.mini-table th{color:var(--muted);font-weight:500}
+.mini-table td:first-child,.mini-table th:first-child{text-align:left;color:var(--muted)}
+.mini-table td{color:var(--ink)}
+.whybox{margin-top:10px;background:var(--pale);border-left:3px solid var(--blue);border-radius:0 10px 10px 0;padding:9px 13px;font-size:11.5px;line-height:1.5;color:var(--muted)}
+.whybox b{color:var(--ink);font-weight:600}
 </style>
 </head>
 <body>
@@ -319,12 +349,12 @@ h2{font-size:46px;line-height:1.05;letter-spacing:-.05em;font-weight:700;margin:
       <div>
         <div class="kicker">01 · Wet pavement</div>
         <h2>Mặt đường ướt</h2>
-        <p class="lead">Paper dùng mô hình mặt đường ướt để làm mất điểm ground do phản xạ gương.</p>
-        <ul class="facts"><li>Paper: tái dùng wet ground model của paper tuyết [9]</li><li>Repo: chỉ tính <b>wet_stats</b></li><li>Raycast vẫn nhận <b>points_clean</b></li><li>Point cloud đầu ra <b>không đổi</b></li></ul>
-        <div class="formula">if wet_ground.enabled:
-    _, wet_stats = apply_wet_ground(points_clean)
+        <p class="lead">Paper làm mất điểm ground do phản xạ gương. Repo <b>không dùng</b> bước này — mặt đường ướt đi vào generator qua <b>wfh</b> (water film height).</p>
+        <ul class="facts"><li>Paper: wet ground model của paper tuyết [9] — ground returns biến mất</li><li>Repo: <b>apply_wet_ground</b> chỉ tính wet_stats; point cloud <b>không đổi</b></li><li>wfh bốc ngẫu nhiên <b>theo scene</b>: 0,1 + Exp(mean 1,0) mm, clip <b>[0,1; 1,2] mm</b></li><li>wfh chỉ tác động qua <b>tuổi thọ cụm T</b> — không đổi mật độ spawn</li></ul>
+        <div class="formula">wfh = 0,1 + Exp(mean = 1,0) mm,  clip [0,1; 1,2]   # 1 wfh / scene
+T = 0,02 · wfh_mm · (v_kmh − 50) + 0,2  [s]
 points_out = points_clean   # không mất điểm ground</div>
-        <div class="codechip">spray/plume.py:358 · spray/wet_ground.py:140</div>
+        <div class="codechip">spray/plume_context.py:224 · spray/plume.py:371 · spray/wet_ground.py:140</div>
       </div>
       <div class="art">
         <span class="ghost">01</span>
@@ -350,12 +380,16 @@ points_out = points_clean   # không mất điểm ground</div>
       <div>
         <div class="kicker">02 · Cluster generation</div>
         <h2>Sinh cụm</h2>
-        <p class="lead">Số cụm lấy từ bảng đo; vị trí rải đều trong slab sau đuôi; bán kính lognormal.</p>
-        <ul class="facts"><li>Nhịp sinh = số cụm nhìn thấy chia K</li><li>Slab dài |v|·Δt, rộng 3,4 m, cao 1,5 m</li><li>Bán kính trung vị 0,3012 m, σ = 0,8</li><li>Không chặn trên cho bán kính</li></ul>
+        <p class="lead">Số cụm <b>nhìn thấy trong một frame</b> lấy từ bảng đo RoadSpray static (Δ = 1,0 m, lọc 18–38 m); bán kính lognormal.</p>
+        <div class="mini-table"><table>
+          <tr><th>km/h</th><th>50</th><th>60</th><th>70</th><th>80</th><th>90</th><th>100</th><th>110</th><th>120</th><th>130</th></tr>
+          <tr><th>cụm/frame</th><td>9,0</td><td>14,4</td><td>19,8</td><td>25,1</td><td>30,5</td><td>35,9</td><td>34,9</td><td>34,0</td><td>33,1</td></tr>
+        </table></div>
+        <div class="whybox"><b>Vì sao có rate:</b> bảng đo là số cụm <b>đang sống</b> (trạng thái dừng), generator sinh theo <b>nhịp 0,1 s</b>. Cụm sống trung bình T s ⇒ alive = rate × K ⇒ rate = N_visible / K. Ví dụ @100 km/h: T = 1,2 s ⇒ K ≈ 12,5 ⇒ rate ≈ 2,9 cụm/chu kỳ.</div>
+        <ul class="facts"><li>rate neo tại wfh tham chiếu <b>1 mm</b> — wfh chỉ đổi T</li><li>rate giữ <b>phân số</b>, cộng dồn phần lẻ (<b>_spawn_credit</b>) — làm tròn lệch 30–44% ở tốc độ thấp</li><li>Slab dài |v|·Δt (1,4 m @50 · 2,8 @100 · 3,6 @130), rộng 3,4 m, cao 1,5 m</li></ul>
         <div class="formula">rate = N_visible(v) / K,   K = 1 / (1 − e^(−Δt/T))
-r ~ 0,3012 · e^(0,8·Z),   Z ~ N(0,1)
-p ~ Uniform(slab sau đuôi xe)</div>
-        <div class="codechip">spray/plume.py:181 · spray/plume_state.py:356</div>
+r ~ 0,3012 · e^(0,8·Z),   Z ~ N(0,1)</div>
+        <div class="codechip">spray/plume.py:26 (bảng đo) · :181 · spray/plume_state.py:222</div>
       </div>
       <div class="art">
         <span class="ghost">02</span>
@@ -505,46 +539,49 @@ points_out = real_remaining + detections</div>
   </section>
 
   <!-- 10 · PAPER VS REPO -->
-  <section class="slide compare">
+  <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
-    <div class="kicker">Paper ↔ repo</div>
-    <h2>Năm điểm phải khai</h2>
-    <p class="lead">Cùng cơ chế, khác nguồn tham số và hệ tọa độ. Đây là các chỗ không được gọi là “paper y nguyên”.</p>
-    <div class="fill">
-      <table>
-      <thead><tr><th>Khối</th><th>Paper</th><th>Repo</th></tr></thead>
-      <tbody>
-        <tr><td>Số cụm</td><td class="paper">Fit tuyến tính theo tốc độ, lớp xe, màng nước</td><td class="repo">Bảng đo RoadSpray static 9 mốc; chia cho K</td></tr>
-        <tr><td>Toạ độ</td><td class="paper">Cụm nâng lên world coordinates</td><td class="repo">vel ở hệ mặt đất; pos ở hệ ego; không có world</td></tr>
-        <tr><td>Wet pavement</td><td class="paper">Làm mất điểm ground do phản xạ gương</td><td class="repo">Chỉ tính wet_stats; point cloud không đổi</td></tr>
-        <tr><td>Đầu scene</td><td class="paper">Không mô tả trạng thái khởi đầu</td><td class="repo">Warm start max_age·T/Δt chu kỳ giả</td></tr>
-        <tr><td>Miền</td><td class="paper">Calibrate ở 25 m; eval 0–50 m</td><td class="repo">Chặn mặt cầu ≥ 2,5 m; tâm ≤ 50 m</td></tr>
-      </tbody>
-      </table>
-      <div class="note">Các khác biệt này phải đọc kèm mọi so sánh kết quả; không được nói repo là “port 1:1” của paper.</div>
-      <div class="conseq">
-        <div><b>Số cụm</b>Bảng đo có bất định ±30–40%; không đọc như số chính xác.</div>
-        <div><b>Toạ độ</b>Sai dấu hoặc sai hệ làm plume trôi ngược qua cảm biến.</div>
-        <div><b>Miền</b>Ngoài 2,5–50 m, mô hình cầu không còn đại diện.</div>
-      </div>
+    <div class="kicker">Generator vs spray thật · đo 2026-11-28</div>
+    <h2>Đối chiếu đặc trưng với bảng đo</h2>
+    <p class="lead">Vế thật: RoadSpray Crafter static, 3.858 frame. Vế sinh: generator mặc định, 8 seed, CI95 bootstrap. Cùng hộp đo 18–38 m sau mặt đuôi xe, cùng operator DBSCAN như paper §III-A; Δ = d_step = |v|·Δt đúng định nghĩa paper.</p>
+    <div class="chart-grid">
+      <figure><img src="chart-cpf.png" alt="Số cụm mỗi frame theo tốc độ"><figcaption><b>Số cụm/frame</b> — thật 7,7 / 26,1 / 16,9 vs sinh 2,8 / 5,8 / 3,9 → thiếu 0,22–0,36×</figcaption></figure>
+      <figure><img src="chart-pts.png" alt="Điểm mỗi cụm theo tốc độ"><figcaption><b>Điểm/cụm p50</b> — thật 6 / 7 / 8 vs sinh 6 / 7 / 6,5 → khớp 1,00×</figcaption></figure>
+      <figure><img src="chart-radius.png" alt="Bán kính cụm theo tốc độ"><figcaption><b>Bán kính p50</b> — thật 0,31–0,35 m vs sinh 0,33–0,39 m → lệch 0,77–1,04×</figcaption></figure>
     </div>
-    <div class="ft"><span>Phần 2 · Đối chiếu paper và repo</span><span class="pg"></span></div>
+    <div class="takeaway"><b>Generator đúng mật độ điểm mỗi cụm và cỡ cụm; thiếu số cụm</b> — cơ chế hụt nằm ở <code style='white-space:nowrap'>cluster_rate</code>, không phải <code style='white-space:nowrap'>p_det</code>. Số @100 km/h so được trực tiếp với paper (Fig. 4, 10, 11 đều ở 100 km/h).</div>
+    <div class="ft"><span>Phần 2 · Đối chiếu generator và spray thật</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 11 · VIDEOS -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Visualize</span></div>
+    <div class="kicker">Visualize</div>
+    <h2>Generator trong chuyển động</h2>
+    <p class="lead">Ba clip render từ chính code <code>spray/</code> — cùng tham số với lúc train: cụm sinh sau đuôi xe, trôi theo gió/drag, tan theo T; tia LiDAR cắt quả cầu mỗi chu kỳ 0,1 s.</p>
+    <div class="vid-grid">
+      <figure><video src="gen_60kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 60 km/h</b> — ngưỡng kích hoạt, cụm thưa, sống ngắn</figcaption></figure>
+      <figure><video src="gen_100kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 100 km/h</b> — tốc độ đối chiếu với Fig. 4/10/11 của paper</figcaption></figure>
+      <figure><video src="plume_vs_real_wfh1_100kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator (trái) vs spray thật (phải)</b> — wfh = 1 mm, 100 km/h</figcaption></figure>
+    </div>
+    <div class="callout" style="margin-top:14px"><div><b>Đọc kèm slide trước:</b> 3 chart nối hình với số — mật độ điểm/cụm khớp, số cụm thiếu 0,22–0,36×.</div></div>
+    <div class="ft"><span>Phần 2 · Generator trong chuyển động</span><span class="pg"></span></div>
   </section>
 
   <!-- 11 · PART 3: PIPELINE OVERVIEW -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Training</span></div>
     <div class="kicker">Training pipeline</div>
-    <h2>Bảy chặng trong code</h2>
-    <p class="lead">Mini run chứng minh luồng thông; full nuScenes chỉ cần tài nguyên.</p>
+    <h2>Train trên nuScenes · đo trên SSPP</h2>
+    <p class="lead">Fine-tune BEVFusion LiDAR-only với plume augmentation trên nuScenes; thước đo là eval zero-shot trên SSPP, paired A/B theo scene.</p>
     <div class="metro">
-      <div class="stop"><div class="dot"></div><b>Dữ liệu vào</b><span>nuScenes và SSPP</span></div>
+      <div class="stop"><div class="dot"></div><b>Dữ liệu vào</b><span>train nuScenes · eval SSPP</span></div>
       <div class="stop"><div class="dot"></div><b>Chuẩn hoá</b><span>scene, box, tốc độ</span></div>
       <div class="stop"><div class="dot"></div><b>Chọn lead</b><span>0 hoặc 1 xe/frame</span></div>
       <div class="stop"><div class="dot"></div><b>Cache</b><span>sinh tuần tự, offline</span></div>
       <div class="stop"><div class="dot"></div><b>A/B</b><span>khác đúng 1 bước</span></div>
       <div class="stop"><div class="dot"></div><b>Kernel</b><span>boot gate và train</span></div>
-      <div class="stop"><div class="dot"></div><b>Chấm</b><span>paired theo scene</span></div>
+      <div class="stop"><div class="dot"></div><b>Chấm</b><span>zero-shot SSPP · paired theo scene</span></div>
     </div>
     <div class="callout"><div><b>Nguồn:</b> docs/train-pipeline-graph.html · 25 node, 26 edge. Mini run đã chạy hết luồng; phần còn thiếu là tài nguyên cho full nuScenes.</div></div>
     <div class="ft"><span>Phần 3 · Training pipeline</span><span class="pg"></span></div>
@@ -612,7 +649,7 @@ points_out = real_remaining + detections</div>
       </div>
       <div class="cache-facts">
         <div class="fact"><i>1</i><div><b>Tuần tự theo (scene, timestamp)</b><span>Generator có trạng thái; chạy song song sẽ làm mật độ sụp mà không báo lỗi.</span></div></div>
-        <div class="fact"><i>2</i><div><b>Raycast trả một lần</b><span>36.064 tia cho HDL-32E; không trả trong vòng train.</span></div></div>
+        <div class="fact"><i>2</i><div><b>Chu kỳ 0,1 s · substeps = 5</b><span>Keyframe nuScenes cách 0,5 s; dt = 0,5 một bước làm cụm thưa còn 0,23–0,51× (prune dùng e^(−Δt/T)). Lặp 5 bước 0,1 s khôi phục đích ±10%.</span></div></div>
         <div class="fact"><i>3</i><div><b>Deterministic</b><span>Cùng token → cùng đám mây ở mọi epoch; dataloader nhiều worker an toàn.</span></div></div>
         <div class="fact"><i>4</i><div><b>Entry rỗng vẫn ghi</b><span>Dataloader tra token nào cũng thấy, kể cả frame không có xe dẫn.</span></div></div>
       </div>
@@ -626,7 +663,7 @@ points_out = real_remaining + detections</div>
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · A/B</span></div>
     <div class="kicker">Hai arm · một biến</div>
     <h2>Khác đúng một bước</h2>
-    <p class="lead">Cùng ngân sách, cùng 17 bước vendor; arm B chèn đúng một transform.</p>
+    <p class="lead">Cùng ngân sách, cùng pipeline; arm B chèn đúng một transform. Pipeline dùng leaf <b>mini_lidar</b> — đã bỏ 7 bước camera/map và tắt use_camera (checkpoint lidar-only có 0 key encoders.camera).</p>
     <div class="ab-grid">
       <div class="lanes">
         <div class="lane"><span class="tag">ARM A</span><div class="blocks"><div class="blk">Load</div><div class="blk">Anno</div><div class="blk">...</div><div class="blk">Rot</div><div class="blk">Flip</div><div class="blk">Range</div><div class="blk">Format</div><div class="blk">...</div><div class="blk">17 bước</div></div></div>
@@ -639,7 +676,7 @@ points_out = real_remaining + detections</div>
     </div>
     <div class="anchor"><span class="anchor-step">LoadAnnotations3D</span><span class="anchor-arrow">→</span><span class="anchor-step on">PlumeCacheTransform</span><span class="anchor-arrow">→</span><span class="anchor-step">GlobalRotScaleTrans</span><span class="anchor-note">GT đã nạp; augmentation hình học phải biến đổi cả plume cùng points.</span></div>
     <div class="callout" style="margin-top:14px"><div><b>Bất biến:</b> <code>diff_paths(A, B)</code> phải trả đúng 1 đường. So theo chuỗi type, không theo index — chèn 1 bước làm lệch toàn bộ index phía sau.</div></div>
-    <div class="codechip">spray/ab_config.py:21 · :54 · :71</div>
+    <div class="codechip">spray/ab_config.py:16 · :65 · :82</div>
     <div class="ft"><span>Phần 3 · Cấu hình A/B</span><span class="pg"></span></div>
   </section>
 
@@ -698,29 +735,39 @@ points_out = real_remaining + detections</div>
   <!-- 17 · EVAL DESIGN -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Đánh giá</span></div>
-    <div class="kicker">SSPP · leave-speed-out</div>
-    <h2>Chấm theo scene</h2>
+    <div class="kicker">SSPP · 3-fold leave-speed-out</div>
+    <h2>Eval zero-shot trên SSPP</h2>
+    <p class="lead">Model chỉ train trên nuScenes — SSPP thuần eval. Model 0 / A / B chấm trên cùng frame, paired theo scene.</p>
     <div class="eval-grid">
       <div>
         <div class="bignums">
           <div class="bignum"><strong>207</strong><span>scene · 17.419 frame</span></div>
-          <div class="bignum"><strong>36</strong><span>scene human box · 2.587 frame</span></div>
-          <div class="bignum"><strong>171</strong><span>scene pseudo box · chỉ train</span></div>
-          <div class="bignum"><strong>36</strong><span>pooled out-of-fold · mỗi scene test 1 lần</span></div>
+          <div class="bignum"><strong>36</strong><span>human box · 2.587 frame · itr = 1</span></div>
+          <div class="bignum"><strong>171</strong><span>pseudo box · 14.832 frame · itr 2…6</span></div>
+          <div class="bignum"><strong>1×</strong><span>mỗi scene test đúng 1 lần (pooled out-of-fold)</span></div>
         </div>
-        <div class="callout" style="margin-top:14px"><div>Pseudo box dựng từ <code>label == 1</code>; eval tuyệt đối dùng human box. Gate: BEV IoU p50 ≥ 0,90 và 3D IoU ≥ 0,85; đo được 0,929–0,931.</div></div>
+        <div class="rows17">
+          <div class="rowcard"><b>QUYẾT ĐỊNH — human n=36</b>MDE 0,90 det/frame · paired theo scene</div>
+          <div class="rowcard"><b>PHỤ — +pseudo n=207 <em>match=1?</em></b>MDE 0,38 · chỉ tin khi rank-check khớp</div>
+        </div>
+        <div class="chiprow">
+          <span class="chip">1 box/frame</span>
+          <span class="chip">nhãn = hàm của point cloud</span>
+          <span class="chip">thưa gấp 2,2×</span>
+          <span class="chip">RANK human / pseudo → match=1</span>
+        </div>
       </div>
       <div>
         <div class="folds">
-          <div class="fold"><div class="tag">FOLD 1</div><b>Test</b><span>50 · 80 · 110 km/h</span><b style="margin-top:10px">Train</b><span>60 · 70 · 90 · 100 · 120 · 130</span></div>
-          <div class="fold"><div class="tag">FOLD 2</div><b>Test</b><span>60 · 90 · 120 km/h</span><b style="margin-top:10px">Train</b><span>50 · 70 · 80 · 100 · 110 · 130</span></div>
-          <div class="fold"><div class="tag">FOLD 3</div><b>Test</b><span>70 · 100 · 130 km/h</span><b style="margin-top:10px">Train</b><span>50 · 60 · 80 · 90 · 110 · 120</span></div>
+          <div class="fold"><div class="tag">FOLD 1</div><b>Test</b><span>50 · 80 · 110 km/h</span><b style="margin-top:10px">Frame</b><span>6.707</span></div>
+          <div class="fold"><div class="tag">FOLD 2</div><b>Test</b><span>60 · 90 · 120 km/h</span><b style="margin-top:10px">Frame</b><span>5.338</span></div>
+          <div class="fold"><div class="tag">FOLD 3</div><b>Test</b><span>70 · 100 · 130 km/h</span><b style="margin-top:10px">Frame</b><span>5.374</span></div>
         </div>
-        <div class="callout" style="margin-top:14px"><div><b>Quy tắc:</b> fold = rank(tốc độ) mod 3 + 1. Test luôn thấy tốc độ chưa train; mỗi fold 24 scene train, 12 scene test.</div></div>
+        <div class="callout" style="margin-top:14px"><div><b>Gate pseudo:</b> BEV IoU p50 ≥ 0,90 — đo 0,929 / 0,931 · 3D IoU p50 ≥ 0,85 — đo 0,872. Match=0 ⇒ chỉ còn human n=36.</div></div>
       </div>
     </div>
-    <div class="paired"><div><b>1 · GHÉP CẶP</b>Chỉ giữ frame hoặc scene có đủ nhánh clean, plume, real.</div><div><b>2 · TÍNH Δ</b>Δ từng scene trước, rồi mới gộp; không gộp frame trước.</div><div><b>3 · CI95</b>Bootstrap percentile 2.000 lần theo scene; báo effect size.</div></div>
-    <div class="codechip">docs/adr/0006-detection-protocol-and-calibration-source.md · D1 · D4</div>
+    <div class="paired"><div><b>1 · GHÉP CẶP</b>Chỉ giữ frame có đủ dự đoán của mọi checkpoint trên cùng frame.</div><div><b>2 · TÍNH Δ</b>Δ từng scene trước, rồi mới gộp; không gộp frame trước.</div><div><b>3 · CI95</b>Bootstrap percentile 20.000 lần theo scene; báo effect size.</div></div>
+    <div class="codechip">docs/adr/0006 · D1 · D4 · .scratch/nuscenes-train/issues/14-rank-check-pseudo.md · scripts/ab_eval.py</div>
     <div class="ft"><span>Phần 3 · Thiết kế đánh giá</span><span class="pg"></span></div>
   </section>
 
@@ -737,7 +784,7 @@ score ≥ τ
       <div class="mcard"><div class="num">02 · ĐẾM</div><h3>TP · FP · FN</h3><p>Mỗi GT khớp tối đa một dự đoán; dự đoán thừa là FP, GT bỏ sót là FN.</p><div class="eq">recall = TP / (TP + FN)
 precision = TP / (TP + FP)
 FP/frame = FP / n_frames</div></div>
-      <div class="mcard"><div class="num">03 · KẾT LUẬN</div><h3>Paired theo scene</h3><p>Tính Δ cho từng scene, rồi bootstrap percentile 2.000 lần.</p><div class="eq">Δ_scene = metric(B) − metric(A)
+      <div class="mcard"><div class="num">03 · KẾT LUẬN</div><h3>Paired theo scene</h3><p>Tính Δ cho từng scene, rồi bootstrap percentile 20.000 lần (T23).</p><div class="eq">Δ_scene = metric(B) − metric(A)
 CI95 = percentile(bootstrap)
 claim khi cận dưới CI ≥ X</div></div>
     </div>
@@ -760,55 +807,7 @@ claim khi cận dưới CI ≥ X</div></div>
     <div class="ft"><span>Phần 3 · Định nghĩa metric</span><span class="pg"></span></div>
   </section>
 
-  <!-- 19 · STATUS -->
-  <section class="slide">
-    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Kết quả đo</span></div>
-    <div class="kicker">Gate C · 954 frame · 12 scene · τ = 0,20</div>
-    <h2>Trạng thái đo được</h2>
-    <div class="status-grid">
-      <div>
-        <table class="arms">
-          <thead><tr><th>Nhánh</th><th>Recall</th><th>FP/frame</th></tr></thead>
-          <tbody>
-            <tr><td>Clean</td><td class="best">0,8208</td><td>1,018</td></tr>
-            <tr><td>Plume</td><td>0,6080</td><td>1,334</td></tr>
-            <tr><td>Real</td><td>0,7767</td><td>1,243</td></tr>
-          </tbody>
-        </table>
-        <div class="bars" style="margin-top:12px">
-          <div class="bar-row"><span>Recall</span><div class="bar"><i style="width:82%"></i></div><span>0,82</span></div>
-          <div class="bar-row"><span>FP/frame</span><div class="bar"><i class="red" style="width:68%"></i></div><span>1,02</span></div>
-        </div>
-        <div class="deltas">
-          <div class="delta"><strong>−0,2188</strong><span>Δrecall plume − clean · CI [−0,2949; −0,1555]</span></div>
-          <div class="delta"><strong>+0,3278</strong><span>ΔFP plume − clean · CI [+0,1956; +0,4540]</span></div>
-        </div>
-      </div>
-      <div>
-        <div class="callout"><div><b>Đọc đúng:</b> Δrecall(real − clean) = −0,0441. Spray thật làm mất recall ít hơn plume; plume hiện dày hơn thật 8–17× ở 120–130 km/h.</div></div>
-        <div class="callout" style="margin-top:10px"><div><b>Cơ chế:</b> spray làm detector mất tự tin vào hộp đúng, không che hộp. 73,3% giữ hộp; 20,1% rớt score; 6,6% mất hộp.</div></div>
-        <div class="split"><div class="split-bar"><i style="width:73.3%;background:#5fb3cb"></i><i style="width:20.1%;background:#d9b26a"></i><i style="width:6.6%;background:#cf776a"></i></div><span class="split-num">12/12</span></div>
-        <div class="split-legend">73,3% giữ hộp · 20,1% rớt score · 6,6% mất hộp · 12/12 scene âm</div>
-        <div class="caveat">A3 static và A3-V following đều chưa đạt. Không tune để pass; đây là limitation phải khai khi đọc mọi so sánh.</div>
-      </div>
-    </div>
-    <div class="codechip">docs/adr/0006 §5.8 · docs/measurements/gate-c-result.md</div>
-    <div class="ft"><span>Phần 3 · Kết quả đo hiện có</span><span class="pg"></span></div>
-  </section>
 
-  <!-- 20 · CLOSING -->
-  <section class="slide closing">
-    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Kết luận</span></div>
-    <div class="kicker">Bước tiếp theo</div>
-    <h2 class="title">Pipeline mini đã thông.<br><em>Scale bằng tài nguyên.</em></h2>
-    <p class="lead">Luồng dữ liệu, cache, A/B và chấm điểm đã chạy hết. Việc còn lại là ngân sách cho full nuScenes và hiệu chỉnh mật độ following.</p>
-    <div class="next">
-      <div><b>01 · FULL NUSCENES</b><span>Chạy 3 fold với ngân sách đầy đủ; giữ nguyên kiểm soát A/B.</span></div>
-      <div><b>02 · HIỆU CHỈNH</b><span>Một hệ số following, fit/verify tách scene; không thêm bậc tự do.</span></div>
-      <div><b>03 · BÁO CÁO</b><span>Effect size + CI95 theo scene; không pass/fail, không tune để pass.</span></div>
-    </div>
-    <div class="ft"><span>Kết luận · Road Spray Augmentation</span><span class="pg"></span></div>
-  </section>
 
 </main>
 <nav id="nav"><button type="button" aria-label="Slide trước" onclick="move(-1)">←</button><button type="button" aria-label="Slide tiếp" onclick="move(1)">→</button></nav>
