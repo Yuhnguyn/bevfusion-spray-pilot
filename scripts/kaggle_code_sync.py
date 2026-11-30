@@ -140,17 +140,36 @@ def total_bytes(files, root=REPO) -> int:
     return sum((root / f).stat().st_size for f in files)
 
 
+#: File do `kaggle datasets` cần nhưng KHÔNG thuộc repo. `copy()` xoá sạch
+#: thư mục đích nên phải giữ lại, nếu không mỗi lần sync xong là phải tạo lại
+#: bằng tay — và quên thì `datasets version` tạo dataset MỚI thay vì version mới
+#: (vì thiếu `id`, Kaggle dùng `title` làm slug).
+KEEP_ON_COPY = ("dataset-metadata.json",)
+
+
 def copy(files, out, root=REPO) -> pathlib.Path:
     """Chép ``files`` sang ``out``, **xoá nội dung cũ trước**. Trả ``out``.
 
     Phải xoá: dataset Kaggle giữ file của lần upload trước, nên một file đã xoá
     khỏi repo mà còn sót trong dataset sẽ được kernel import — lỗi im lặng đúng
     kiểu "upload không bump version".
+
+    Ngoại lệ: ``KEEP_ON_COPY`` được đọc vào bộ nhớ trước khi xoá rồi ghi lại.
+    Chúng thuộc Kaggle chứ không thuộc repo, nên ``collect()`` không bao giờ trả
+    về chúng.
     """
     root = pathlib.Path(root)
     out = pathlib.Path(out)
+    kept = {}
     if out.is_dir():
+        for name in KEEP_ON_COPY:
+            candidate = out / name
+            if candidate.is_file():
+                kept[name] = candidate.read_bytes()
         shutil.rmtree(out)
+    out.mkdir(parents=True, exist_ok=True)
+    for name, payload in kept.items():
+        (out / name).write_bytes(payload)
     for relative in files:
         destination = out / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -192,8 +211,11 @@ def _main(argv=None) -> int:
     marker = "CODE_SYNC" + (" files=%d bytes=%d out=%s" % (len(files), size, args.out))
     if not args.dry_run:
         out = pathlib.Path(args.out)
-        if out.is_dir():
-            shutil.rmtree(out)
+        # KHÔNG rmtree ở đây: ``copy()`` đã xoá nội dung cũ **và** giữ lại
+        # ``KEEP_ON_COPY``. Xoá thêm một lần nữa sẽ ném mất
+        # ``dataset-metadata.json`` vừa được ``copy()`` bảo toàn — đúng lỗi đã
+        # xảy ra 2026-11-30 (sync xong mất metadata ⇒ `datasets version` tạo
+        # dataset mới thay vì version mới).
         copy(files, out, REPO)
         marker += " written=1"
     else:

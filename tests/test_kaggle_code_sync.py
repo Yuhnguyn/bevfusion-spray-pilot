@@ -136,3 +136,51 @@ def test_copy_replaces_previous_contents(tmp_path):
     copy(collect(REPO), out, REPO)
 
     assert not (out / "stale_file.py").exists()
+
+
+def test_copy_keeps_the_kaggle_dataset_metadata(tmp_path):
+    """``dataset-metadata.json`` phải sống sót qua mỗi lần sync.
+
+    Nó không thuộc repo nên ``collect()`` không trả về. ``copy()`` xoá sạch thư
+    mục đích, nên trước đây mỗi lần sync xong là mất file này. Hệ quả: lần
+    ``kaggle datasets version`` kế tiếp không thấy ``id``, Kaggle dùng ``title``
+    làm slug ⇒ **tạo dataset mới** thay vì version mới, và kernel vẫn đọc bản cũ.
+
+    Đây là loại lỗi đã xảy ra thật (2026-11-30), nên khoá bằng test.
+    """
+    out = tmp_path / "dataset"
+    out.mkdir()
+    payload = '{"id": "nguynhuy9669/bevfusion-spray-pilot-code"}'
+    (out / "dataset-metadata.json").write_text(payload)
+
+    copy(collect(REPO), out, REPO)
+
+    kept = out / "dataset-metadata.json"
+    assert kept.is_file()
+    assert kept.read_text() == payload
+    # Và nó không lẫn vào danh sách file của repo
+    assert "dataset-metadata.json" not in collect(REPO)
+
+
+def test_main_keeps_the_metadata_end_to_end(tmp_path, capsys):
+    """Test qua ``_main``, không chỉ ``copy()``.
+
+    Bản trước của test trên gọi ``copy()`` trực tiếp nên **không** bắt được lỗi
+    thật: ``_main`` có thêm một ``shutil.rmtree(out)`` *trước* ``copy()``, nên
+    metadata vẫn bị xoá dù ``copy()`` đã biết giữ nó. Test xanh mà lỗi vẫn còn —
+    đúng loại test vô dụng. Đây là lý do phải đi qua entry point thật.
+    """
+    import scripts.kaggle_code_sync as sync
+
+    out = tmp_path / "dataset"
+    out.mkdir()
+    payload = '{"id": "nguynhuy9669/bevfusion-spray-pilot-code"}'
+    (out / "dataset-metadata.json").write_text(payload)
+
+    rc = sync._main(["--out", str(out)])
+
+    assert rc == 0
+    kept = out / "dataset-metadata.json"
+    assert kept.is_file(), "_main đã xoá mất metadata (rmtree thừa trước copy)"
+    assert kept.read_text() == payload
+    assert "CODE_SYNC" in capsys.readouterr().out
