@@ -149,7 +149,7 @@ def footer(slide, label):
     line.line.fill.background()
     line.shadow.inherit = False
     text(slide, ML, H - 0.42, 8.0, 0.22, label, size=8.5, color=MUTED)
-    text(slide, W - MR - 1.6, H - 0.42, 1.6, 0.22, f"{_page[0]:02d} / 19", size=8.5,
+    text(slide, W - MR - 1.6, H - 0.42, 1.6, 0.22, f"{_page[0]:02d} / 20", size=8.5,
          color=MUTED, font=MONO, align=PP_ALIGN.RIGHT)
 
 
@@ -478,21 +478,40 @@ def s10_charts():
     s = new_slide()
     header(s, "Phần 2 · Đối chiếu")
     kicker(s, 0.95, "Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác")
-    title(s, 1.18, "Đối chiếu đặc trưng với bảng đo", size=34)
-    lead(s, 1.78, "Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng "
+    title(s, 1.18, "Đối chiếu: số cụm và mật độ", size=34)
+    lead(s, 1.76, "Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng "
                   "hộp đo 18–38 m sau mặt đuôi xe.", w=11.2, size=11)
-    charts = ["chart-cpf.png", "chart-pts.png", "chart-radius.png"]
-    cw, gap = 3.72, 0.29
-    for i, img in enumerate(charts):
-        x = ML + i * (cw + gap)
-        card(s, x, 2.22, cw, 3.62, fill=WHITE)
-        s.shapes.add_picture(str(HERE / img), Inches(x + 0.12), Inches(2.34),
-                            width=Inches(cw - 0.24))
-    card(s, ML, 6.02, CW, 0.58, fill=PALE, line=None, accent=BLUE)
-    text(s, ML + 0.22, 6.15, CW - 0.44, 0.34,
+    cw2 = (CW - 0.29) / 2
+    for i, img in enumerate(("chart-cpf.png", "chart-pts.png")):
+        x = ML + i * (cw2 + 0.29)
+        card(s, x, 2.18, cw2, 4.14, fill=WHITE)
+        s.shapes.add_picture(str(HERE / img), Inches(x + 0.13), Inches(2.30),
+                            width=Inches(cw2 - 0.26))
+    card(s, ML, 6.46, CW, 0.52, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.22, 6.58, CW - 0.44, 0.3,
          [("Thiếu số cụm — không thiếu điểm/cụm.", {"bold": True}),
           (" Hụt ở cluster_rate, không phải p_det.", {})], size=12, color=INK)
-    footer(s, "Phần 2 · Đối chiếu generator và spray thật")
+    footer(s, "Phần 2 · Đối chiếu (1/2)")
+
+
+def s10b_shape():
+    s = new_slide()
+    header(s, "Phần 2 · Đối chiếu")
+    kicker(s, 0.95, "Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác")
+    title(s, 1.18, "Đối chiếu: hình dạng và đuôi", size=34)
+    lead(s, 1.76, "Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng "
+                  "hộp 18–38 m.", w=11.2, size=11)
+    cw2 = (CW - 0.29) / 2
+    for i, img in enumerate(("chart-radius.png", "chart-p95.png")):
+        x = ML + i * (cw2 + 0.29)
+        card(s, x, 2.18, cw2, 4.14, fill=WHITE)
+        s.shapes.add_picture(str(HERE / img), Inches(x + 0.13), Inches(2.30),
+                            width=Inches(cw2 - 0.26))
+    card(s, ML, 6.46, CW, 0.52, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.22, 6.58, CW - 0.44, 0.3,
+         [("Bán kính thật tăng +70% theo tốc độ — generator phẳng.", {"bold": True}),
+          (" Đuôi p95: thật cao gấp 2,4× @50 km/h.", {})], size=12, color=INK)
+    footer(s, "Phần 2 · Đối chiếu (2/2)")
 
 
 def s11_videos():
@@ -1010,6 +1029,7 @@ s_steps(6, "06 · Apply attenuation", None, "Suy hao và ghép",
         "spray/raycast.py:314 · :600 · spray/plume_transform.py:140",
         "atten", "LiDAR · I giảm theo L · real return")
 s10_charts()
+s10b_shape()
 s11_videos()
 s12_pipeline()
 s13_normalize()

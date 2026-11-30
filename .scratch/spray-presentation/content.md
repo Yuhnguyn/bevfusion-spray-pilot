@@ -1,4 +1,4 @@
-# Nội dung slide — Road Spray Augmentation cho BEVFusion (19 slide)
+# Nội dung slide — Road Spray Augmentation cho BEVFusion (20 slide)
 
 > **Cách dùng bản này:** nguồn chữ duy nhất của bộ slide. Sửa thẳng vào các mục
 > **Tiêu đề / Lead / Bullet / Công thức / Bảng / Chú thích**, sau đó apply vào
@@ -198,21 +198,35 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 10 — Đối chiếu generator vs spray thật (layout: 3 line chart + takeaway) — ✱ v2: 9 tốc độ §7b
+## SLIDE 10 — Đối chiếu: số cụm và mật độ (layout: 2 line chart to + takeaway)
 
 - **Kicker:** Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác
-- **Tiêu đề:** Đối chiếu đặc trưng với bảng đo
-- **Lead:** Vế thật: 81 bag receding Crafter_static, Δ = d_step chính xác theo từng tốc độ (1,389–3,611 m), 9 tốc độ. Vế sinh: generator mặc định, 8 seed, CI95 bootstrap. Cùng hộp đo 18–38 m sau mặt đuôi xe, cùng operator DBSCAN như paper §III-A.
-- **3 line chart (số từ §7b — bảng 9 tốc độ Δ=d_step chính xác):**
-  - `[IMG chart-cpf.png]` — Số cụm/frame: thật dốc tới 80 (27,5), plateau 24,7–27,3 @90–110, giảm @120–130; sinh phẳng 2,9–5,4 → **thiếu 0,15–0,36×**, tệ nhất @110
-  - `[IMG chart-pts.png]` — Điểm/cụm p50: **khớp mọi tốc độ, lệch ≤ 1 điểm**
-  - `[IMG chart-radius.png]` — Bán kính p50: thật **tăng +70%** theo tốc độ (0,46→0,78 m); sinh phẳng 0,40–0,69, lệch nhất @120–130 (1,2–1,5×)
-- **Takeaway:** Generator thiếu số cụm, không thiếu điểm/cụm — đúng ở cả 9 tốc độ; cơ chế hụt nằm ở `cluster_rate`, không phải `p_det`. Đường thật không đơn điệu (đỉnh @80 → plateau @90–110 → giảm @120–130): nhiễu giữa tốc độ kề nhau lớn hơn bước nội suy bảng cal — căn cứ đo lại bảng cal thay vì tin nội suy. Số @100 km/h so được trực tiếp với paper (Fig. 4, 10, 11).
-- **Nguồn:** docs/measurements/generator-vs-real-features.md §7b (commit 23f2452) · .scratch/tmp/features_delta_dstep_gen9.json
+- **Tiêu đề:** Đối chiếu: số cụm và mật độ
+- **Lead (1 dòng):** Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng hộp đo 18–38 m sau mặt đuôi xe.
+- **2 chart (số từ §7b):**
+  - `[IMG chart-cpf.png]` — Số cụm/frame: thật dốc tới 80 (27,5), plateau @90–110, giảm @120–130; sinh phẳng 2,9–5,4 → thiếu 0,15–0,36×
+  - `[IMG chart-pts.png]` — Điểm/cụm p50: khớp mọi tốc độ, lệch ≤ 1 điểm
+- **Takeaway (1 dòng):** Thiếu số cụm — không thiếu điểm/cụm. Hụt ở `cluster_rate`, không phải `p_det`.
+- **Footer:** Phần 2 · Đối chiếu (1/2)
+- **Nguồn:** docs/measurements/generator-vs-real-features.md §7b (commit 23f2452)
 
 ---
 
-## SLIDE 11 — Generator trong chuyển động (layout: 3 video clip) — ✚ MỚI
+## SLIDE 11 — Đối chiếu: hình dạng và đuôi (layout: 2 line chart to + takeaway) — ✚ MỚI
+
+- **Kicker:** Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác
+- **Tiêu đề:** Đối chiếu: hình dạng và đuôi
+- **Lead (1 dòng):** Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng hộp 18–38 m.
+- **2 chart (số từ §7b):**
+  - `[IMG chart-radius.png]` — Bán kính p50: thật tăng +70% theo tốc độ (0,46→0,78 m); sinh phẳng 0,40–0,69
+  - `[IMG chart-p95.png]` — Điểm/cụm p95 (đuôi): thật 190,6 vs sinh 80,4 @50 (2,4×); khớp @70–90; thật cao hơn @110–130
+- **Takeaway (1 dòng):** Bán kính thật tăng +70% theo tốc độ — generator phẳng. Đuôi p95: thật cao gấp 2,4× @50 km/h.
+- **Footer:** Phần 2 · Đối chiếu (2/2)
+- **Nguồn:** docs/measurements/generator-vs-real-features.md §7b (commit 23f2452)
+
+---
+
+## SLIDE 12 — Generator trong chuyển động (layout: 3 video clip) — ✚ MỚI
 
 - **Kicker:** Visualize
 - **Tiêu đề:** Generator trong chuyển động
@@ -225,7 +239,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 12 — Train trên nuScenes · đo trên SSPP (layout: metro, 7 trạm) — ✱ SỬA
+## SLIDE 13 — Train trên nuScenes · đo trên SSPP (layout: metro, 7 trạm) — ✱ SỬA
 
 - **Kicker:** Training pipeline
 - **Tiêu đề:** Train trên nuScenes · đo trên SSPP
@@ -242,7 +256,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 13 — Chuẩn hoá nuScenes → plume context (layout: 5 bước) — giữ nguyên
+## SLIDE 14 — Chuẩn hoá nuScenes → plume context (layout: 5 bước) — giữ nguyên
 
 - **Kicker:** nuScenes → plume context
 - **Tiêu đề:** Năm bước chuẩn hoá
@@ -262,7 +276,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 14 — Sinh plume trước khi train (layout: cache) — giữ nguyên
+## SLIDE 15 — Sinh plume trước khi train (layout: cache) — giữ nguyên
 
 - **Kicker:** Offline · một lần
 - **Tiêu đề:** Sinh plume trước khi train
@@ -276,7 +290,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 15 — Hai arm · một biến (layout: A/B) — ✱ chỉnh nhẹ
+## SLIDE 16 — Hai arm · một biến (layout: A/B) — ✱ chỉnh nhẹ
 
 - **Kicker:** Hai arm · một biến
 - **Tiêu đề:** Khác đúng một bước
@@ -298,7 +312,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 16 — Boot gate trước khi đốt GPU (layout: chain, 6 node) — giữ nguyên
+## SLIDE 17 — Boot gate trước khi đốt GPU (layout: chain, 6 node) — giữ nguyên
 
 - **Kicker:** Fail sớm
 - **Tiêu đề:** Boot gate trước khi đốt GPU
@@ -315,7 +329,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 17 — Vòng train có kiểm chứng plume (layout: vòng lặp) — giữ nguyên
+## SLIDE 18 — Vòng train có kiểm chứng plume (layout: vòng lặp) — giữ nguyên
 
 - **Kicker:** 2.000 iteration
 - **Tiêu đề:** Vòng train có kiểm chứng plume
@@ -329,7 +343,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 18 — Eval zero-shot trên SSPP (layout: lanes) — ✱ SỬA theo plan + ticket 14
+## SLIDE 19 — Eval zero-shot trên SSPP (layout: lanes) — ✱ SỬA theo plan + ticket 14
 
 - **Kicker:** SSPP · 3-fold leave-speed-out
 - **Tiêu đề:** Eval zero-shot trên SSPP
@@ -353,7 +367,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ---
 
-## SLIDE 19 — Định nghĩa metric (layout: 3 khối + ma trận nhãn) — giữ nguyên
+## SLIDE 20 — Định nghĩa metric (layout: 3 khối + ma trận nhãn) — giữ nguyên
 
 - **Kicker:** Định nghĩa
 - **Tiêu đề:** Đo cái gì, khớp thế nào
