@@ -246,6 +246,19 @@ def data_paths(args, repo=REPO):
     else:
         root = next(prepared_dirs(), repo / "data" / "nuscenes")
 
+    # nuScenes gốc: nơi có ``samples/LIDAR_TOP/*.bin``. Khác prepared dir —
+    # cái sau chứa infos/dbinfos/cache do kernel prepare sinh ra.
+    raw_root = None
+    for base in (pathlib.Path("/kaggle/input"), repo / "data"):
+        if not base.is_dir():
+            continue
+        hit = next(iter(sorted(base.rglob("v1.0-mini/samples/LIDAR_TOP"))), None)
+        if hit is not None:
+            raw_root = hit.parent.parent
+            break
+    if raw_root is None:
+        raw_root = root
+
     ann = pathlib.Path(args.ann_file) if args.ann_file else root / "nuscenes_infos_train.pkl"
     if args.plume_cache:
         cache = pathlib.Path(args.plume_cache)
@@ -254,7 +267,7 @@ def data_paths(args, repo=REPO):
         # trong repo, dùng khi không tìm thấy bản mount từ kernel prepare.
         mounted = root / "plume_cache" / "nuscenes_train.npz"
         cache = mounted if mounted.is_file() else repo / DEFAULT_CACHE_PATH
-    return root, ann, cache
+    return root, ann, cache, raw_root
 
 
 def missing_data(args, root, ann, cache):
@@ -578,6 +591,18 @@ def build_dataset_config(cfg, arm, args, cache):
 
     ``build_cfg`` vẫn là nguồn duy nhất quyết định *bước nào* và *chèn ở đâu*:
     test 09 khoá bất biến "khác đúng một bước", hàm này chỉ điền giá trị.
+
+    Hai đường dẫn khác nhau, không được lẫn:
+
+    - ``dataset_root`` (namespace ``${dataset_root}``) ⇒ nơi ``ObjectPaste``
+      tìm ``nuscenes_dbinfos_train.pkl``. Đây là **thư mục prepared** — nơi
+      kernel prepare ghi ra ``infos`` + ``dbinfos`` + ``plume_cache``.
+    - ``lidar_path`` trong mỗi info ⇒ ``samples/LIDAR_TOP/...``, đường dẫn
+      **tương đối** do converter cắt tiền tố cwd
+      (``nuscenes_converter.py:147``). ``NuScenesDataset.get_data_info`` copy
+      thẳng nó, **không** join ``dataset_root`` (``nuscenes_dataset.py:214``),
+      nên ``LoadPointsFromFile`` sẽ mở đúng chuỗi đó ⇒ phải tuyệt đối hoá về
+      nuScenes gốc, nếu không ``mmcv.check_file_exist`` nổ.
     """
     from scripts.sspp_infer import _resolve, _wrap
     from spray.ab_config import build_cfg
@@ -594,6 +619,44 @@ def build_dataset_config(cfg, arm, args, cache):
     dataset_cfg["pipeline"] = pipeline
     dataset_cfg["test_mode"] = False
     return dataset_cfg, pipeline
+
+
+def absolutise_lidar_paths(infos_path, raw_root, out_path=None):
+    """Trả bản infos đã tuyệt đối hoá ``lidar_path`` theo ``raw_root``.
+
+    Vì sao phải có: ``NuScenesDataset.get_data_info`` truyền
+    ``lidar_path=info["lidar_path"]`` mà **không** join ``dataset_root``
+    (``nuscenes_dataset.py:203-214``), trong khi converter ghi đường dẫn tương
+    đối ``samples/LIDAR_TOP/...`` (``nuscenes_converter.py:147`` cắt tiền tố
+    cwd). Nên ``data_root`` **không** được dùng để tìm ``.bin`` — chỉ ``lidar_path``
+    quyết định. Trên Kaggle cwd là ``/kaggle/working``, nên đường dẫn tương đối
+    trỏ vào hư không và ``mmcv.check_file_exist`` nổ ngay batch đầu.
+
+    Trả ``(path, n_changed)``. Không sửa file gốc của kernel prepare —
+    ``/kaggle/input`` chỉ đọc, nên bản vá ghi ra ``out_path`` (mặc định
+    ``/kaggle/working``).
+    """
+    payload = pickle.load(open(infos_path, "rb"))
+    wrapped = isinstance(payload, dict)
+    infos = payload["infos"] if wrapped else payload
+    changed = 0
+    for info in infos:
+        current = str(info.get("lidar_path", ""))
+        if not current or os.path.isabs(current):
+            continue
+        candidate = pathlib.Path(raw_root) / current
+        if candidate.is_file():
+            info["lidar_path"] = str(candidate)
+            changed += 1
+    if not changed:
+        return infos_path, 0
+    out = pathlib.Path(out_path) if out_path else pathlib.Path(
+        "/kaggle/working/nuscenes_infos_train_abs.pkl"
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("wb") as handle:
+        pickle.dump(payload if wrapped else infos, handle)
+    return out, changed
 
 
 def tokens_in_batch(metas):
@@ -850,11 +913,29 @@ def train_main(args):
     log("AB_ARM_DIFF ok — hai arm khác đúng một bước %s" % inserted[0])
 
     if args.data_root is None or args.ann_file is None:
-        root, ann, cache_path = data_paths(args)
+        root, ann, cache_path, raw_root = data_paths(args)
         args.data_root = args.data_root or str(root)
         args.ann_file = args.ann_file or str(ann)
         if args.plume_cache is None:
             args.plume_cache = str(cache_path)
+    else:
+        root = pathlib.Path(args.data_root)
+        ann = pathlib.Path(args.ann_file)
+        _, _, _, raw_root = data_paths(args)
+
+    # `data_root` trỏ prepared dir (ObjectPaste tìm dbinfos ở đó), nhưng
+    # `lidar_path` là đường dẫn tương đối mà vendor dataset **không** join
+    # data_root (nuscenes_dataset.py:214). Phải tuyệt đối hoá theo nuScenes gốc.
+    patched_ann, changed = absolutise_lidar_paths(
+        args.ann_file, raw_root, out_path="/kaggle/working/nuscenes_infos_train_abs.pkl"
+    )
+    if changed:
+        log("AB_LIDAR_PATH patched=%d raw_root=%s -> %s"
+            % (changed, raw_root, patched_ann))
+        args.ann_file = str(patched_ann)
+    else:
+        log("AB_LIDAR_PATH patched=0 raw_root=%s — lidar_path already absolute or "
+            "not found" % raw_root)
 
     cfg, chain = load_config("model0")
     log("AB_CONFIG chain=%s" % ",".join(chain))

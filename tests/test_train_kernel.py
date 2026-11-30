@@ -194,3 +194,90 @@ def test_plume_coverage_is_reported():
     assert "180/323" in text, (
         "docstring phải ghi con số đo được, nếu không người sau lại tưởng empty>0 là bug"
     )
+
+
+# --- lidar_path: vendor dataset KHONG join dataset_root -------------------
+def test_lidar_paths_are_absolutised_before_the_dataset_is_built():
+    """``data_root`` không dùng để tìm ``.bin`` — chỉ ``lidar_path`` quyết định.
+
+    ``NuScenesDataset.get_data_info`` (``nuscenes_dataset.py:203-214``) truyền
+    ``lidar_path=info["lidar_path"]`` mà **không** join ``dataset_root``, còn
+    converter ghi đường dẫn tương đối ``samples/LIDAR_TOP/...``
+    (``nuscenes_converter.py:147``). Trên Kaggle cwd là ``/kaggle/working`` nên
+    đường dẫn đó trỏ vào hư không và ``mmcv.check_file_exist`` nổ ở batch đầu.
+
+    Lỗi này không thể tái hiện ở máy này (không có nuScenes), nên test khoá
+    **sự tồn tại của bước vá** và thứ tự gọi: phải vá trước khi build dataset.
+    """
+    text = MAIN.read_text()
+    assert "absolutise_lidar_paths" in text, "thiếu bước tuyệt đối hoá lidar_path"
+    assert "AB_LIDAR_PATH" in text, "thiếu marker để biết bước vá có chạy"
+
+    # Thứ tự: lời gọi `absolutise_lidar_paths` phải đứng trước `build_dataset`.
+    # Dùng AST chứ không grep chuỗi: lời gọi trải nhiều dòng nên so khớp văn bản
+    # phụ thuộc định dạng, và sẽ vỡ mỗi lần black bẻ dòng.
+    import ast
+
+    tree = ast.parse(text)
+    lines = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = ""
+            if isinstance(node.func, ast.Name):
+                name = node.func.id
+            elif isinstance(node.func, ast.Attribute):
+                name = node.func.attr
+            if name in ("absolutise_lidar_paths", "build_dataset"):
+                lines[name] = node.lineno
+    assert "absolutise_lidar_paths" in lines, "không thấy lời gọi absolutise_lidar_paths"
+    assert "build_dataset" in lines, "không thấy lời gọi build_dataset"
+    assert lines["absolutise_lidar_paths"] < lines["build_dataset"], (
+        "phải tuyệt đối hoá lidar_path TRƯỚC khi build_dataset; "
+        f"thứ tự hiện tại: absolutise={lines['absolutise_lidar_paths']}, "
+        f"build_dataset={lines['build_dataset']}"
+    )
+
+
+def test_absolutise_function_rewrites_only_relative_paths(tmp_path):
+    """Hàm vá: đổi đường dẫn tương đối đúng, bỏ qua tuyệt đối, giữ wrapper dict."""
+    import pickle
+    import sys
+
+    import numpy as np
+
+    sys.path.insert(0, str(ROOT))
+    source = MAIN.read_text()
+    # Chỉ lấy hàm cần test — `main.py` import mmcv/mmdet3d ở module level.
+    tree = __import__("ast").parse(source)
+    node = next(
+        n for n in tree.body
+        if isinstance(n, __import__("ast").FunctionDef)
+        and n.name == "absolutise_lidar_paths"
+    )
+    namespace = {"pickle": pickle, "os": __import__("os"), "pathlib": pathlib}
+    exec(compile(__import__("ast").Module(body=[node], type_ignores=[]),
+                 "<absolutise>", "exec"), namespace)
+    absolutise = namespace["absolutise_lidar_paths"]
+
+    raw = tmp_path / "raw"
+    (raw / "samples" / "LIDAR_TOP").mkdir(parents=True)
+    (raw / "samples" / "LIDAR_TOP" / "a.bin").write_bytes(b"\0" * 8)
+
+    infos = [
+        {"token": "t1", "lidar_path": "samples/LIDAR_TOP/a.bin"},
+        {"token": "t2", "lidar_path": "/already/absolute/a.bin"},
+        {"token": "t3", "lidar_path": "samples/LIDAR_TOP/missing.bin"},
+    ]
+    source_pkl = tmp_path / "infos.pkl"
+    with source_pkl.open("wb") as handle:
+        pickle.dump({"infos": infos, "metadata": {"version": "v1.0-mini"}}, handle)
+
+    out, changed = absolutise(source_pkl, raw, str(tmp_path / "abs.pkl"))
+
+    assert changed == 1, f"chỉ t1 đổi được, thực tế {changed}"
+    payload = pickle.load(open(out, "rb"))
+    assert isinstance(payload, dict) and "infos" in payload
+    got = payload["infos"]
+    assert got[0]["lidar_path"] == str(raw / "samples/LIDAR_TOP/a.bin")
+    assert got[1]["lidar_path"] == "/already/absolute/a.bin"
+    assert got[2]["lidar_path"] == "samples/LIDAR_TOP/missing.bin"
