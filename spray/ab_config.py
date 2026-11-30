@@ -15,7 +15,11 @@ import yaml
 
 PLUME_STEP = "PlumeCacheTransform"
 PLUME_ANCHOR = "LoadAnnotations3D"
-CONFIG_PATH = "mit/bevfusion/configs/nuscenes/default.yaml"
+#: Leaf của dây train A/B. **Không** phải `nuscenes/default.yaml`: file đó là dây
+#: đầy đủ (camera + map + `use_camera: true`), chạy với checkpoint lidar-only sẽ
+#: chết ở frame đầu. `configs/mini_lidar.yaml` merge chain vendor rồi bỏ 6 bước
+#: camera/map và tắt `use_camera` — xem `tests/test_mini_lidar_config.py`.
+CONFIG_NAME = "mini_lidar"
 DEFAULT_CACHE_PATH = "data/plume_cache/sspp_train.npz"
 
 TRAIN_SPEC = dict(
@@ -32,21 +36,28 @@ TRAIN_SPEC = dict(
 
 
 def load_base_pipeline() -> list[dict]:
-    """17 bước của ``train_pipeline`` trong YAML vendor, giữ nguyên thứ tự.
+    """``train_pipeline`` của leaf ``mini_lidar``, đã resolve và giữ thứ tự.
 
-    ``train_pipeline`` nằm ở top-level của file. ``data.train.dataset.pipeline``
-    chỉ là string ``"${train_pipeline}"`` chưa resolve, không phải list.
+    Đi qua ``scripts/sspp_infer.load_config`` chứ không đọc YAML trực tiếp: leaf
+    này là **phần ghi đè** lên chain 7 file của vendor, nên đọc thô sẽ thiếu mọi
+    khoá kế thừa (``optimizer``, ``point_cloud_range``, ``voxel_size``, và chính
+    ``train_pipeline`` nếu sau này leaf không khai lại).
     """
-    config = yaml.safe_load(pathlib.Path(CONFIG_PATH).read_text())
+    import sys
+
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+    from scripts.sspp_infer import load_config
+
+    config, _files = load_config(CONFIG_NAME)
     pipeline = config["train_pipeline"]
     if not isinstance(pipeline, list):
         raise ValueError(
-            f"{CONFIG_PATH}: train_pipeline phải là list, thực tế {type(pipeline).__name__}"
+            f"{CONFIG_NAME}: train_pipeline phải là list, thực tế {type(pipeline).__name__}"
         )
     for index, step in enumerate(pipeline):
         if not isinstance(step, dict) or "type" not in step:
             raise ValueError(
-                f"{CONFIG_PATH}: train_pipeline[{index}] thiếu 'type' ({step!r})"
+                f"{CONFIG_NAME}: train_pipeline[{index}] thiếu 'type' ({step!r})"
             )
     return pipeline
 
