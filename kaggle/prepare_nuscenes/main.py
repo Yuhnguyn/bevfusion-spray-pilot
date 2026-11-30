@@ -319,37 +319,78 @@ def build_pinned_env(bootstrap, skip_ops=False):
 
 
 def run_create_data(bootstrap, root):
-    """``tools/create_data.py nuscenes`` trong venv pin, cwd = nuScenes root.
+    """Sinh **infos** bằng cách gọi thẳng converter của pin.
 
-    ``--out-dir`` phải trùng ``--root-path``: ``create_nuscenes_infos`` ghi infos
-    vào ``root_path``, còn ``create_groundtruth_database`` đọc ``ann_file`` từ
-    ``out_dir``. Khác nhau thì bước dbinfos nổ vì không thấy file infos.
+    **Không** gọi ``tools/create_data.py`` nữa: ở pin ``da93b27`` lệnh đó chạy
+    tới 90 % rồi chết ở ``create_groundtruth_database`` với
+    ``KeyError: 'sample_idx'`` — ``create_gt_database.py:274`` đọc
+    ``example["sample_idx"]`` nhưng ``NuScenesDataset.get_data_info``
+    (``nuscenes_dataset.py:209-260``) không trả field đó (chỉ ``Custom3DDataset``
+    ở ``custom_3d.py:111`` mới có). Upstream hỏng, không phải repo ta.
+
+    ``nuscenes_converter.create_nuscenes_infos`` chính là hàm mà
+    ``create_data.py:34`` gọi, và nó **chỉ** sinh infos — không chạm
+    ``create_groundtruth_database``. dbinfos do ``scripts/patch_dbinfos.py``
+    sinh ở bước sau.
 
     ``cwd`` là root, **không phải** ``mit/bevfusion``: converter cắt tiền tố
     ``os.getcwd()`` khỏi ``lidar_path``/``data_path`` (``nuscenes_converter.py:147``
     và ``:319``), nên cwd = root cho ra ``samples/LIDAR_TOP/...`` — đúng quy ước
     ``dataset_root / info["lidar_path"]`` của repo. Chạy ở cwd khác thì infos giữ
     đường dẫn tuyệt đối ``/root/...`` mà Kaggle **không** lưu, và file infos xuất
-    ra thành vô dụng cho lần chạy sau. ``PYTHONPATH`` giữ ``tools`` import được.
+    ra thành vô dụng cho lần chạy sau.
     """
     env = dict(os.environ)
     env["PYTHONPATH"] = str(bootstrap.MIT)
     env["MPLBACKEND"] = "Agg"
-    cmd = [
-        str(bootstrap.PY),
-        str(bootstrap.MIT / "tools" / "create_data.py"),
-        "nuscenes",
-        "--root-path", str(root),
-        "--out-dir", str(root),
-        "--extra-tag", EXTRA_TAG,
-        "--version", VERSION,
-    ]
+    code = (
+        "import sys;"
+        "from tools.data_converter import nuscenes_converter;"
+        "nuscenes_converter.create_nuscenes_infos(%r, %r, version=%r, max_sweeps=10)"
+        % (str(root), EXTRA_TAG, VERSION)
+    )
     rc, text = bootstrap.stream(
-        cmd, cwd=root, env=env, timeout=5400, log_name="create_data.log"
+        [str(bootstrap.PY), "-c", code],
+        cwd=root,
+        env=env,
+        timeout=5400,
+        log_name="create_infos.log",
     )
     if rc != 0:
-        raise SystemExit("create_data rc=%d\n%s" % (rc, "\n".join(text.splitlines()[-40:])))
+        raise SystemExit(
+            "create_nuscenes_infos rc=%d\n%s" % (rc, "\n".join(text.splitlines()[-40:]))
+        )
     return root
+
+
+def run_patch_dbinfos(bootstrap, root):
+    """Sinh ``dbinfos`` + ``gt_database`` bằng script của ta (không cần vendor).
+
+    Chạy bằng ``bootstrap.PY`` — venv đã cài numpy, và script chỉ cần
+    stdlib + numpy nên không phụ thuộc mmcv/mmdet3d/numba.
+    """
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(bootstrap.MIT)
+    env["MPLBACKEND"] = "Agg"
+    infos = root / ("%s_infos_train.pkl" % EXTRA_TAG)
+    if not infos.is_file():
+        raise SystemExit("DBINFOS_MISSING_INFOS %s" % infos)
+    cmd = [
+        str(bootstrap.PY),
+        str(bootstrap.REPO / "scripts" / "patch_dbinfos.py"),
+        "--infos", str(infos),
+        "--dataset-root", str(root),
+        "--out-dir", str(root),
+        "--extra-tag", EXTRA_TAG,
+    ]
+    rc, text = bootstrap.stream(
+        cmd, cwd=root, env=env, timeout=3600, log_name="patch_dbinfos.log"
+    )
+    if rc != 0:
+        raise SystemExit(
+            "patch_dbinfos rc=%d\n%s" % (rc, "\n".join(text.splitlines()[-40:]))
+        )
+    return text
 
 
 def count_infos(path):
@@ -374,24 +415,32 @@ def step_create_data(staging, out, skip_ops=False):
     if val_path.is_file():
         shutil.copy2(val_path, out / val_path.name)
 
+    # dbinfos + gt_database: vendor hỏng ở pin này, sinh bằng script của ta.
+    run_patch_dbinfos(bootstrap, staging)
+
     # ``ObjectPaste`` dựng ``DataBaseSampler`` từ dbinfos **và** đọc từng file
     # điểm trong ``<extra_tag>_gt_database/``. Copy cả hai, nếu không dbinfos
     # trỏ tới thư mục không tồn tại ở chỗ kernel train tìm.
     dbinfos = staging / ("%s_dbinfos_train.pkl" % EXTRA_TAG)
     gt_database = staging / ("%s_gt_database" % EXTRA_TAG)
     dbinfos_path = out / dbinfos.name
-    if dbinfos.is_file():
-        shutil.copy2(dbinfos, dbinfos_path)
-    if gt_database.is_dir():
-        target = out / gt_database.name
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.copytree(gt_database, target)
+    if not dbinfos.is_file():
+        raise SystemExit(
+            "DBINFOS_MISSING %s — patch_dbinfos không sinh ra file; "
+            "ObjectPaste sẽ nổ ở epoch 0 nếu chạy tiếp" % dbinfos
+        )
+    shutil.copy2(dbinfos, dbinfos_path)
+    if not gt_database.is_dir():
+        raise SystemExit("DBINFOS_MISSING_GT_DB %s" % gt_database)
+    target = out / gt_database.name
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(gt_database, target)
 
     infos = count_infos(infos_path)
     log(
         "CREATE_DATA_OK infos=%d dbinfos=%s size=%d"
-        % (infos, dbinfos_path, dbinfos_path.stat().st_size if dbinfos_path.is_file() else 0)
+        % (infos, dbinfos_path, dbinfos_path.stat().st_size)
     )
     if infos <= MIN_INFOS:
         raise SystemExit(

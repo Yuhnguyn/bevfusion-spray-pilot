@@ -148,12 +148,16 @@ def test_skip_ops_is_forwarded_to_build_pinned_env(prep, monkeypatch, tmp_path):
     monkeypatch.setattr(prep, "build_pinned_env", fake_build)
     monkeypatch.setattr(prep, "load_bootstrap", lambda: object())
     monkeypatch.setattr(prep, "run_create_data", lambda bootstrap, root: root)
+    # dbinfos + gt_database giờ do `run_patch_dbinfos` sinh; fake nó để test này
+    # chỉ kiểm `--skip-ops`, và tạo file giả để nhánh copy/raise đi qua.
+    monkeypatch.setattr(prep, "run_patch_dbinfos", lambda bootstrap, root: "")
     monkeypatch.setattr(prep, "count_infos", lambda path: 404)
 
     staging = tmp_path / "staging"
     staging.mkdir()
-    # create_data giả: ghi file infos thật để phần copy/đếm chạy được.
     (staging / "nuscenes_infos_train.pkl").write_bytes(b"\x80\x04N.")
+    (staging / "nuscenes_dbinfos_train.pkl").write_bytes(b"\x80\x04N.")
+    (staging / "nuscenes_gt_database").mkdir()
 
     prep.step_create_data(staging, tmp_path / "out", skip_ops=True)
 
