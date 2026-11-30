@@ -164,10 +164,16 @@ def test_missing_maps_warns_but_does_not_block(tmp_path, probe):
 
 
 def test_metadata_uses_no_gpu_and_no_internet():
-    """Kernel này phải rẻ: chạy CPU, không internet."""
+    """Kernel này phải rẻ: chạy CPU, không internet.
+
+    ``id`` phải là **slug của title**, không phải tên tuỳ ý — Kaggle trả 400
+    ``title does not resolve to the specified id`` khi hai cái lệch nhau, và
+    push lần đầu đã hỏng đúng vì thế.
+    """
     meta = json.loads(METADATA.read_text())
 
-    assert meta["id"] == "nguynhuy9669/bevfusion-probe-nuscenes"
+    assert meta["id"] == "nguynhuy9669/bevfusion-probe-nuscenes-dataset-no-gpu-no-install"
+    assert meta["id"].split("/")[1] == meta["title"].lower().replace(" ", "-")
     assert meta["enable_gpu"] is False
     assert meta["enable_internet"] is False
     assert meta["code_file"] == "main.py"

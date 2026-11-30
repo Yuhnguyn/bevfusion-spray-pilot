@@ -1,6 +1,6 @@
 {
-  "id": "nguynhuy9669/bevfusion-spray-train-nuscenes",
-  "title": "BEVFusion spray train nuscenes A/B",
+  "id": "nguynhuy9669/bevfusion-spray-train-nuscenes-ab",
+  "title": "BEVFusion spray train nuScenes AB",
   "code_file": "main.py",
   "language": "python",
   "kernel_type": "script",

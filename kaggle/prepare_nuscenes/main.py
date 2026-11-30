@@ -95,17 +95,52 @@ def read_task_args(path=TASK_ARGS):
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="prepare nuscenes infos + plume cache")
     parser.add_argument("--out", default=str(WORK / "nuscenes_prepared"))
+    parser.add_argument(
+        "--steps", default="1,2,3,4",
+        help="các bước cần chạy, ví dụ '1,2' (mặc định '1,2,3,4')",
+    )
+    parser.add_argument(
+        "--skip-ops", action="store_true",
+        help="bỏ compile CUDA op — create_data.py không cần mmdet3d.ops",
+    )
     return parser.parse_args(argv)
 
 
-def apply_task_args(args):
-    if "--out" in sys.argv or any(arg.startswith("--out=") for arg in sys.argv):
+def parse_steps(text):
+    """``'1,2'`` → ``{1, 2}``. Kiểm hợp lệ để gõ sai không im lặng bỏ bước."""
+    steps = set()
+    for token in str(text).replace(" ", "").split(","):
+        if not token:
+            continue
+        try:
+            number = int(token)
+        except ValueError:
+            raise SystemExit("--steps: %r is not an integer" % token)
+        if not 1 <= number <= STEP_TOTAL:
+            raise SystemExit("--steps: %d outside 1..%d" % (number, STEP_TOTAL))
+        steps.add(number)
+    if not steps:
+        raise SystemExit("--steps: empty")
+    return steps
+
+
+def apply_task_args(args, argv=None):
+    """Áp ``task_args.txt`` **chỉ khi** ``argv`` không tự nêu ``--out``.
+
+    Phải kiểm ``argv`` chứ không phải ``sys.argv``: ``main(argv)`` được gọi với
+    argv tường minh (test, hoặc gọi từ code khác) thì ``sys.argv`` không liên
+    quan, và đọc nhầm ``sys.argv`` sẽ **ghi đè** ``--out`` mà người gọi vừa đưa.
+    """
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if any(argument == "--out" or argument.startswith("--out=") for argument in argv):
         return args
     tokens = read_task_args()
     if not tokens:
         return args
     extra = parse_args(tokens)
     args.out = extra.out
+    args.steps = extra.steps
+    args.skip_ops = extra.skip_ops
     return args
 
 
@@ -167,8 +202,8 @@ def link_tree(source, target):
     return target
 
 
-def step_find_root():
-    root, seen = find_nuscenes_root()
+def step_find_root(search=INPUT):
+    root, seen = find_nuscenes_root(search)
     if root is None:
         log("MISSING_DATA nuscenes_root searched=%s" % (seen or "nothing under /kaggle/input"))
         raise SystemExit("MISSING_DATA nuscenes_root — no v1.0-mini/sample.json found")
@@ -256,17 +291,27 @@ def install_devkit(bootstrap):
         raise SystemExit("numba shim\n%s" % probe[-2000:])
 
 
-def build_pinned_env(bootstrap):
-    """extract code → clone pin → venv pin → toolchain → ops → verify → devkit."""
+def build_pinned_env(bootstrap, skip_ops=False):
+    """extract code → clone pin → venv pin → toolchain → (ops) → verify → devkit.
+
+    ``skip_ops``: ``create_data.py`` chỉ import ``mmcv``, ``mmdet3d.core.bbox``
+    và ``mmdet3d.datasets`` — đo bằng ``grep`` trên ba file của vendor, không có
+    ``mmdet3d.ops`` nào (``mmdet3d/__init__.py`` rỗng, ``datasets/`` không chạm
+    ``ops``/``spconv``). Nên bước compile 12 CUDA op (~10 phút) là **thừa** cho
+    việc sinh infos, và bỏ nó là cách rẻ nhất để thử bước 2 trước.
+    """
     bootstrap.extract_code()
     os.chdir(str(REPO))
     bootstrap.clone_pin()
     bootstrap.install_env()
     toolchain = bootstrap.choose_toolchain()
-    ops_ok, report = bootstrap.build_ops(toolchain)
-    log("build report:", json.dumps(report))
-    if not ops_ok:
-        raise SystemExit("ops build failed")
+    if skip_ops:
+        log("OPS_SKIPPED reason=create_data_does_not_import_mmdet3d_ops")
+    else:
+        ops_ok, report = bootstrap.build_ops(toolchain)
+        log("build report:", json.dumps(report))
+        if not ops_ok:
+            raise SystemExit("ops build failed")
     stack_ok, probe = bootstrap.verify_stack()
     if not stack_ok:
         raise SystemExit("stack %s" % probe[-2000:])
@@ -314,9 +359,9 @@ def count_infos(path):
     return len(infos)
 
 
-def step_create_data(staging, out):
+def step_create_data(staging, out, skip_ops=False):
     bootstrap = load_bootstrap()
-    build_pinned_env(bootstrap)
+    build_pinned_env(bootstrap, skip_ops=skip_ops)
     out.mkdir(parents=True, exist_ok=True)
     run_create_data(bootstrap, staging)
 
@@ -470,26 +515,79 @@ def step_plume_cache(staging, infos_path, scene_map_path, out):
     return cache_path, {"tokens": tokens, "points": points, "empty": empty, "lead": lead}
 
 
-def main(argv=None):
-    args = apply_task_args(parse_args(sys.argv[1:] if argv is None else argv))
+def main(argv=None, search=None, staging_override=None):
+    """``search``/``staging_override`` chỉ để test — trên Kaggle dùng mặc định."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    args = apply_task_args(parse_args(argv), argv)
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    log("PREPARE_ARGS out=%s version=%s road_z=%s" % (out, VERSION, ROAD_Z_M))
-
-    staging = run_step(1, step_find_root)
-    infos_path = run_step(2, lambda: step_create_data(staging, out))
-    scene_map_path, scene_map = run_step(
-        3, lambda: step_scene_map(staging, infos_path, out)
-    )
+    steps = parse_steps(args.steps)
     log(
-        "ROAD_Z assumed=%s source=mini_p50 caveat=%s"
-        % (ROAD_Z_M, ROAD_Z_CAVEAT)
+        "PREPARE_ARGS out=%s version=%s road_z=%s steps=%s skip_ops=%d"
+        % (out, VERSION, ROAD_Z_M, ",".join(str(s) for s in sorted(steps)), args.skip_ops)
     )
-    cache_path, summary = run_step(
-        4, lambda: step_plume_cache(staging, infos_path, scene_map_path, out)
-    )
+
+    # Bước 1 luôn chạy: nó rẻ (symlink) và mọi bước sau cần ``staging``.
+    if staging_override is None:
+        staging = run_step(1, lambda: step_find_root(INPUT if search is None else search))
+    else:
+        staging = pathlib.Path(staging_override)
+        log("STEP 1/4 skipped — staging=%s" % staging)
+
+    infos_path = out / ("%s_infos_train.pkl" % EXTRA_TAG)
+    scene_map_path = out / "scene_map.pkl"
+    scene_map = None
+
+    if 2 in steps:
+        infos_path = run_step(
+            2, lambda: step_create_data(staging, out, skip_ops=args.skip_ops)
+        )
+    elif 3 in steps or 4 in steps:
+        # Chạy bước 3/4 mà không sinh lại infos: phải có sẵn từ lần trước.
+        if not infos_path.is_file():
+            raise SystemExit(
+                "STEP_NEEDS_INFOS %s missing — run --steps=1,2 first" % infos_path
+            )
+        log("REUSE_INFOS %s" % infos_path)
+
+    if 3 in steps:
+        scene_map_path, scene_map = run_step(
+            3, lambda: step_scene_map(staging, infos_path, out)
+        )
+    elif 4 in steps:
+        if not scene_map_path.is_file():
+            raise SystemExit(
+                "STEP_NEEDS_SCENE_MAP %s missing — run --steps=1,2,3 first"
+                % scene_map_path
+            )
+        scene_map = pickle.load(scene_map_path.open("rb"))
+        log("REUSE_SCENE_MAP %s scenes=%d" % (scene_map_path, len(set(scene_map.values()))))
+
+    if 4 in steps:
+        log(
+            "ROAD_Z assumed=%s source=mini_p50 caveat=%s"
+            % (ROAD_Z_M, ROAD_Z_CAVEAT)
+        )
+        cache_path, summary = run_step(
+            4, lambda: step_plume_cache(staging, infos_path, scene_map_path, out)
+        )
+    else:
+        summary = None
+        cache_path = None
 
     log("")
+    if summary is None:
+        log(
+            "PREPARE_PARTIAL steps=%s infos=%s scene_map=%s out=%s"
+            % (
+                ",".join(str(s) for s in sorted(steps)),
+                count_infos(infos_path) if infos_path.is_file() else "missing",
+                "present" if scene_map_path.is_file() else "missing",
+                out,
+            )
+        )
+        return 0
+
     log(
         "PREPARE_OK infos=%d cache_tokens=%d cache_points=%d empty=%d out=%s"
         % (
@@ -502,7 +600,12 @@ def main(argv=None):
     )
     log(
         "PREPARE_PATHS infos=%s scene_map=%s scenes=%d cache=%s"
-        % (infos_path, scene_map_path, len(set(scene_map.values())), cache_path)
+        % (
+            infos_path,
+            scene_map_path,
+            len(set(scene_map.values())) if scene_map else 0,
+            cache_path,
+        )
     )
     return 0
 

@@ -1,6 +1,6 @@
 {
-  "id": "nguynhuy9669/bevfusion-prepare-nuscenes",
-  "title": "BEVFusion prepare nuscenes infos + plume cache",
+  "id": "nguynhuy9669/bevfusion-prepare-nuscenes-infos-and-plume-cache",
+  "title": "BEVFusion prepare nuScenes infos and plume cache",
   "code_file": "main.py",
   "language": "python",
   "kernel_type": "script",
