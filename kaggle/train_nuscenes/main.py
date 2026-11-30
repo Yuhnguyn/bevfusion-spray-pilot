@@ -145,10 +145,45 @@ def apply_task_args(args):
 
 
 # ----------------------------------------------------------------- boot tier
-def load_bootstrap(path=BOOTSTRAP_PATH):
-    spec = importlib.util.spec_from_file_location("train_nuscenes_bootstrap", path)
+def load_bootstrap(path=None):
+    """Nạp ``bootstrap.py``, quét ``/kaggle/input`` nếu nó không nằm cạnh ``main.py``.
+
+    Kaggle **chỉ** upload ``code_file`` (``main.py``) vào ``/kaggle/src/`` —
+    ``bootstrap.py`` đi cùng thư mục trong repo nhưng **không** được push, nên
+    ``KERNEL_DIR / "bootstrap.py"`` không tồn tại trên Kaggle. Đã nổ thật:
+
+        FileNotFoundError: '/kaggle/src/bootstrap.py'
+        AB_FAILED step=unhandled
+
+    Bản ``bootstrap.py`` thì **có** trong dataset ``bevfusion-spray-pilot-code``
+    (``kaggle/train_nuscenes/bootstrap.py``), nên quét ``/kaggle/input`` như
+    ``kaggle/prepare_nuscenes/main.py:224-231`` đã làm. Độ sâu mount khác nhau
+    giữa các lần Kaggle đổi layout, nên thử 1..6 tầng thay vì đoán một đường.
+    """
+    if path is not None:
+        candidates = [pathlib.Path(path)]
+    else:
+        candidates = [BOOTSTRAP_PATH]
+        for depth in range(1, 7):
+            for layout in (
+                ["kaggle", "train_nuscenes", "bootstrap.py"],
+                ["repo", "kaggle", "train_nuscenes", "bootstrap.py"],
+            ):
+                pattern = "/".join(["*"] * depth + layout)
+                candidates += sorted(pathlib.Path("/kaggle/input").glob(pattern))
+        candidates.append(REPO / "kaggle" / "train_nuscenes" / "bootstrap.py")
+
+    found = next((item for item in candidates if item.is_file()), None)
+    if found is None:
+        raise SystemExit(
+            "AB_FAILED bootstrap missing — looked in %s"
+            % [str(item) for item in candidates]
+        )
+    log("BOOTSTRAP %s" % found)
+
+    spec = importlib.util.spec_from_file_location("train_nuscenes_bootstrap", found)
     if spec is None or spec.loader is None:
-        raise SystemExit("AB_FAILED bootstrap missing: %s" % path)
+        raise SystemExit("AB_FAILED bootstrap unloadable: %s" % found)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

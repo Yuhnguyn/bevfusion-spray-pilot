@@ -281,3 +281,40 @@ def test_absolutise_function_rewrites_only_relative_paths(tmp_path):
     assert got[0]["lidar_path"] == str(raw / "samples/LIDAR_TOP/a.bin")
     assert got[1]["lidar_path"] == "/already/absolute/a.bin"
     assert got[2]["lidar_path"] == "samples/LIDAR_TOP/missing.bin"
+
+
+# --- bootstrap.py khong duoc push cung main.py ----------------------------
+def test_load_bootstrap_searches_kaggle_input():
+    """``bootstrap.py`` phải được tìm trong ``/kaggle/input``, không chỉ cạnh main.py.
+
+    Kaggle chỉ upload ``code_file`` (``main.py``) vào ``/kaggle/src/``;
+    ``bootstrap.py`` nằm cùng thư mục trong repo nhưng **không** được push. Đã
+    nổ thật trên kernel v2:
+
+        FileNotFoundError: '/kaggle/src/bootstrap.py'
+        AB_FAILED step=unhandled
+
+    Bản ``bootstrap.py`` **có** trong dataset ``bevfusion-spray-pilot-code``
+    (``kaggle/train_nuscenes/bootstrap.py`` — đã xác nhận qua
+    ``dataset_list_files``), nên chỉ cần quét ``/kaggle/input`` như
+    ``kaggle/prepare_nuscenes/main.py:224`` đã làm.
+    """
+    text = MAIN.read_text()
+    start = text.index("def load_bootstrap")
+    end = text.index(chr(10) + "def ", start + 10)
+    body = text[start:end]
+    assert "/kaggle/input" in body, (
+        "load_bootstrap phải quét /kaggle/input; KERNEL_DIR/bootstrap.py không "
+        "tồn tại trên Kaggle"
+    )
+    assert "AB_FAILED bootstrap missing" in body, "phải in marker khi không tìm thấy"
+    # Đường dẫn trong dataset là `kaggle/train_nuscenes/bootstrap.py`, tức phải
+    # khớp layout đó ở một độ sâu bất kỳ
+    assert "train_nuscenes" in body
+    assert "range(1, 7)" in body, "phải thử nhiều độ sâu mount"
+
+
+def test_bootstrap_ships_inside_the_code_dataset():
+    """File phải có trong repo để dataset chứa nó — nếu không thì quét cũng vô ích."""
+    assert BOOTSTRAP.is_file(), f"{BOOTSTRAP} không tồn tại trong repo"
+    assert BOOTSTRAP.stat().st_size > 1000, "bootstrap.py rỗng?"
