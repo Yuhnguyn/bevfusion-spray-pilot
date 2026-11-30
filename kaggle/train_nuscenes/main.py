@@ -460,12 +460,17 @@ def install_train_extras(bootstrap):
 
 def boot(args):
     started = time.time()
-    if str(REPO) not in sys.path:
-        sys.path.insert(0, str(REPO))
     bootstrap = patch_bootstrap(load_bootstrap())
     log("AB_BOOT stage=boot repo=%s scratch=%s" % (REPO, bootstrap.SCRATCH))
 
     bootstrap.extract_code()
+    # PHẢI sau extract_code: REPO = /kaggle/working/repo chưa tồn tại trước đó,
+    # mà `sys.path.insert` không kiểm tra thư mục có thật — chèn sớm thì entry
+    # vô dụng và `import spray` nổ. Đã nổ thật trên kernel v3:
+    #   File "/kaggle/src/script.py", line 265, in data_paths
+    #   ModuleNotFoundError: No module named 'spray'
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
     require_code()
     # Cấu hình vendor tham chiếu ``mit/bevfusion/...`` bằng đường dẫn tương đối,
     # nên ``spray.ab_config.load_base_pipeline`` chỉ đúng khi cwd là REPO.
@@ -473,7 +478,7 @@ def boot(args):
     bootstrap.clone_pin()
     checkpoint = resolve_checkpoint(args.checkpoint)
 
-    root, ann, cache = data_paths(args)
+    root, ann, cache, raw_root = data_paths(args)
     spec = spec_and_report(args)
     missing = missing_data(args, root, ann, cache)
     for name, path in missing:
@@ -947,16 +952,13 @@ def train_main(args):
     ]
     log("AB_ARM_DIFF ok — hai arm khác đúng một bước %s" % inserted[0])
 
-    if args.data_root is None or args.ann_file is None:
-        root, ann, cache_path, raw_root = data_paths(args)
-        args.data_root = args.data_root or str(root)
-        args.ann_file = args.ann_file or str(ann)
-        if args.plume_cache is None:
-            args.plume_cache = str(cache_path)
-    else:
-        root = pathlib.Path(args.data_root)
-        ann = pathlib.Path(args.ann_file)
-        _, _, _, raw_root = data_paths(args)
+    # Gọi một lần, dùng cho cả ba đường dẫn lẫn ``raw_root`` (nuScenes gốc để
+    # tuyệt đối hoá ``lidar_path``). Gọi hai lần ở hai nhánh là thừa và dễ lệch.
+    root, ann, cache_path, raw_root = data_paths(args)
+    args.data_root = args.data_root or str(root)
+    args.ann_file = args.ann_file or str(ann)
+    if args.plume_cache is None:
+        args.plume_cache = str(cache_path)
 
     # `data_root` trỏ prepared dir (ObjectPaste tìm dbinfos ở đó), nhưng
     # `lidar_path` là đường dẫn tương đối mà vendor dataset **không** join

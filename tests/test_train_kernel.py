@@ -318,3 +318,79 @@ def test_bootstrap_ships_inside_the_code_dataset():
     """File phải có trong repo để dataset chứa nó — nếu không thì quét cũng vô ích."""
     assert BOOTSTRAP.is_file(), f"{BOOTSTRAP} không tồn tại trong repo"
     assert BOOTSTRAP.stat().st_size > 1000, "bootstrap.py rỗng?"
+
+
+# --- sys.path phai chen SAU extract_code --------------------------------
+def test_sys_path_is_inserted_after_extract_code():
+    """``sys.path.insert(REPO)`` phải đứng **sau** ``extract_code()``.
+
+    ``REPO`` là ``/kaggle/working/repo`` — chưa tồn tại trước khi
+    ``extract_code()`` giải nén code dataset. ``sys.path.insert`` **không** kiểm
+    tra thư mục có thật, nên chèn sớm thì entry đó vô dụng và ``import spray``
+    nổ. Đã nổ thật trên kernel v3, ngay sau khi bootstrap qua được:
+
+        File "/kaggle/src/script.py", line 265, in data_paths
+        ModuleNotFoundError: No module named 'spray'
+
+    Kiểm bằng AST thứ tự lời gọi trong ``boot``, không grep chuỗi.
+    """
+    import ast
+
+    tree = ast.parse(MAIN.read_text())
+    boot = next(
+        n for n in tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == "boot"
+    )
+    calls = {}
+    for node in ast.walk(boot):
+        if isinstance(node, ast.Call):
+            name = ""
+            if isinstance(node.func, ast.Name):
+                name = node.func.id
+            elif isinstance(node.func, ast.Attribute):
+                name = node.func.attr
+            if name in ("extract_code", "insert", "require_code"):
+                calls.setdefault(name, node.lineno)
+
+    assert "extract_code" in calls, "boot() không gọi extract_code"
+    assert "insert" in calls, "boot() không chèn sys.path"
+    assert "require_code" in calls, "boot() không kiểm code dataset"
+    assert calls["extract_code"] < calls["insert"], (
+        f"phải extract_code() trước sys.path.insert(); thứ tự hiện tại: "
+        f"extract_code={calls['extract_code']}, insert={calls['insert']}"
+    )
+    assert calls["insert"] < calls["require_code"], (
+        "sys.path.insert phải trước require_code() — require_code đọc "
+        "spray/ab_config.py qua đường dẫn REPO"
+    )
+
+
+def test_every_data_paths_call_unpacks_four_values():
+    """Mọi lời gọi ``data_paths`` phải unpack đủ 4 giá trị.
+
+    ``data_paths`` trả ``(root, ann, cache, raw_root)`` — thêm ``raw_root`` để
+    tuyệt đối hoá ``lidar_path``. Chỗ gọi cũ còn ``root, ann, cache = ...`` sẽ
+    nổ ``ValueError: too many values to unpack`` ngay khi chạy, mà không test
+    nào ở máy này chạm tới vì ``boot()`` cần GPU + Kaggle.
+
+    Đã có thật trong bản trước khi sửa: ``boot()`` dòng 483 vẫn unpack 3.
+    """
+    import ast
+
+    tree = ast.parse(MAIN.read_text())
+    found = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign):
+            continue
+        value = node.value
+        if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+                and value.func.id == "data_paths"):
+            continue
+        found += 1
+        target = node.targets[0]
+        assert isinstance(target, ast.Tuple), "phải unpack dạng tuple"
+        assert len(target.elts) == 4, (
+            f"dòng {node.lineno}: unpack {len(target.elts)} giá trị, "
+            "data_paths trả 4 (root, ann, cache, raw_root)"
+        )
+    assert found >= 2, f"chỉ thấy {found} lời gọi data_paths, kỳ vọng >= 2"
