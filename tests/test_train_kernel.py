@@ -474,3 +474,90 @@ def test_namespace_is_built_from_a_deep_copy_of_cfg():
         "và các lần build arm khác"
     )
     assert "namespace[" in body and "dataset_root" in body
+
+
+# --- train kernel phai dung config mini_lidar, khong phai model0 ---------
+def _resolve_config(name):
+    """Resolve chain config như `scripts/sspp_infer.load_config` (không cần mmcv)."""
+    import os as _os
+    import sys
+
+    _os.chdir(str(ROOT))
+    sys.path.insert(0, str(ROOT))
+    from scripts.sspp_infer import load_config
+
+    return load_config(name)[0]
+
+
+def test_train_kernel_builds_from_mini_lidar_not_model0():
+    """``train_main`` phải load chain ``mini_lidar``.
+
+    Đã đo sự khác nhau giữa hai chain (2026-11-30):
+
+        model0 : train 17 bước (bước 0 = LoadMultiViewImageFromFiles),
+                 val 11 bước, modality.use_camera = True
+        mini   : train 12 bước (bước 0 = LoadPointsFromFile),
+                 val  5 bước, modality.use_camera = False
+        model / optimizer / point_cloud_range / voxel_size: GIỐNG HỆT
+
+    ``model0`` sẽ chết ngay frame đầu vì Mini không có ảnh và checkpoint
+    ``lidar-only-det.pth`` không có ``encoders.camera``.
+
+    Vì model giống nhau nên đổi chain **không** làm lệch checkpoint: kernel v4
+    log ``AB_MODEL params=174 missing=0``.
+    """
+    import ast
+
+    tree = ast.parse(MAIN.read_text())
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id == "load_config" and node.args:
+                arg = node.args[0]
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    found.append(arg.value)
+    assert "model0" not in found, (
+        f"train kernel không được load chain model0 (thấy {found}); "
+        "model0 có LoadMultiViewImageFromFiles + use_camera=True"
+    )
+    assert "mini_lidar" in found, f"không thấy load_config('mini_lidar') trong {found}"
+
+
+def test_mini_lidar_chain_has_no_camera_steps():
+    """Chain ``mini_lidar`` thật sự không có bước nào cần ảnh.
+
+    Khẳng định trên config đã resolve, không phải trên YAML — để nếu ai sửa
+    merge/ghi đè thì test nổ.
+    """
+    cfg = _resolve_config("mini_lidar")
+    train_steps = [step["type"] for step in cfg["data"]["train"]["dataset"]["pipeline"]]
+    val_steps = [step["type"] for step in cfg["data"]["val"]["pipeline"]]
+    assert len(train_steps) == 12, train_steps
+    for banned in (
+        "LoadMultiViewImageFromFiles",
+        "ImageAug3D",
+        "LoadBEVSegmentation",
+        "ImageNormalize",
+        "GridMask",
+    ):
+        assert banned not in train_steps, f"{banned} vẫn còn trong train pipeline"
+        assert banned not in val_steps, f"{banned} vẫn còn trong val pipeline"
+    assert cfg["data"]["train"]["dataset"]["modality"]["use_camera"] is False
+
+
+def test_mini_lidar_keeps_model_and_optimizer_of_model0():
+    """Đổi chain không được đổi model/optimizer — checkpoint phải load khít."""
+    import json
+
+    a = _resolve_config("model0")
+    b = _resolve_config("mini_lidar")
+
+    def canon(node):
+        return json.dumps(node, sort_keys=True, default=str)
+
+    assert canon(a["model"]) == canon(b["model"]), "model khác nhau — checkpoint sẽ lệch"
+    assert canon(a["optimizer"]) == canon(b["optimizer"]), "optimizer khác nhau"
+    assert a["point_cloud_range"] == b["point_cloud_range"]
+    assert a["voxel_size"] == b["voxel_size"]
+    assert a["model"]["encoders"]["camera"] is None
+    assert b["model"]["encoders"]["camera"] is None

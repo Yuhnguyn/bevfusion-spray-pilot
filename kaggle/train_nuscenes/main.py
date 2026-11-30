@@ -566,12 +566,31 @@ def boot(args):
 
 
 # ---------------------------------------------------------------- train tier
-def load_config(config_name="model0"):
-    """Chuỗi config vendor, resolve ``${...}`` như ``scripts/sspp_infer.py``.
+def load_config(config_name="mini_lidar"):
+    """Chuỗi config, resolve ``${...}`` như ``scripts/sspp_infer.py``.
 
     Dùng lại resolver đã chạy thật ở cổng C thay vì viết lại: file trong
     ``configs/`` là fragment, ``mmcv.Config.fromfile`` đọc lẻ sẽ sai.
-    ``model0`` là chain của checkpoint LiDAR-only (``voxelnet_0p075.yaml``).
+
+    ``mini_lidar`` chứ không ``model0``: leaf này kế thừa **nguyên** chain
+    ``model0`` (model, optimizer, point_cloud_range, voxel_size đều giống hệt —
+    đo rồi, xem test) rồi ghi đè phần nuScenes Mini không có:
+
+        train pipeline  17 -> 12 bước   (bỏ LoadMultiViewImageFromFiles,
+                                          ImageAug3D, LoadBEVSegmentation,
+                                          ImageNormalize, GridMask)
+        val   pipeline  11 ->  5 bước
+        modality.use_camera         true -> false
+
+    Đây là điều kiện để chạy được, không phải lựa chọn thẩm mỹ: checkpoint
+    ``lidar-only-det.pth`` có 0 key ``encoders.camera``, và Mini chỉ có 4
+    ``maps/*.png`` (không có ``maps/expansion/*.json`` mà
+    ``LoadBEVSegmentation`` cần). Bản trước của kernel dùng ``model0`` nên
+    pipeline train sẽ chết ở ``LoadMultiViewImageFromFiles`` (bước 0) — đúng
+    như ``configs/mini_lidar.yaml`` đã ghi.
+
+    Model KHÔNG đổi: ``encoders.camera`` là ``None`` ở cả hai chain, nên
+    checkpoint vẫn load khít (kernel v4 log: ``AB_MODEL params=174 missing=0``).
     """
     import copy
 
@@ -1007,7 +1026,7 @@ def train_main(args):
         log("AB_LIDAR_PATH patched=0 raw_root=%s — lidar_path already absolute or "
             "not found" % raw_root)
 
-    cfg, chain = load_config("model0")
+    cfg, chain = load_config("mini_lidar")
     log("AB_CONFIG chain=%s" % ",".join(chain))
     dataset_cfg, arm_cfg = build_dataset_config(cfg, args.arm, args, args.plume_cache)
     model = build_arm_model(cfg, pathlib.Path(args.checkpoint), device)
