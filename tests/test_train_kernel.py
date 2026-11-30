@@ -264,9 +264,14 @@ def test_absolutise_function_rewrites_only_relative_paths(tmp_path):
     (raw / "samples" / "LIDAR_TOP" / "a.bin").write_bytes(b"\0" * 8)
 
     infos = [
+        # tương đối — bản cũ xử lý được
         {"token": "t1", "lidar_path": "samples/LIDAR_TOP/a.bin"},
-        {"token": "t2", "lidar_path": "/already/absolute/a.bin"},
-        {"token": "t3", "lidar_path": "samples/LIDAR_TOP/missing.bin"},
+        # TUYỆT ĐỐI nhưng trỏ vào kernel prepare — đây là trường hợp thật
+        # (`/root/prepare_nuscenes/nuscenes_root/samples/LIDAR_TOP/a.bin`).
+        # Bản trước bỏ qua vì `os.path.isabs` ⇒ patched=0 ⇒ nổ ở batch đầu.
+        {"token": "t2", "lidar_path": "/root/prepare_nuscenes/nuscenes_root/samples/LIDAR_TOP/a.bin"},
+        # không có `samples/LIDAR_TOP/` ⇒ không đụng
+        {"token": "t3", "lidar_path": "/somewhere/else/x.bin"},
     ]
     source_pkl = tmp_path / "infos.pkl"
     with source_pkl.open("wb") as handle:
@@ -274,13 +279,16 @@ def test_absolutise_function_rewrites_only_relative_paths(tmp_path):
 
     out, changed = absolutise(source_pkl, raw, str(tmp_path / "abs.pkl"))
 
-    assert changed == 1, f"chỉ t1 đổi được, thực tế {changed}"
+    assert changed == 2, f"t1 và t2 phải đổi, thực tế {changed}"
     payload = pickle.load(open(out, "rb"))
     assert isinstance(payload, dict) and "infos" in payload
     got = payload["infos"]
     assert got[0]["lidar_path"] == str(raw / "samples/LIDAR_TOP/a.bin")
-    assert got[1]["lidar_path"] == "/already/absolute/a.bin"
-    assert got[2]["lidar_path"] == "samples/LIDAR_TOP/missing.bin"
+    # Đường dẫn tuyệt đối sai máy PHẢI được viết lại, không được bỏ qua
+    assert got[1]["lidar_path"] == str(raw / "samples/LIDAR_TOP/a.bin"), (
+        "lidar_path tuyệt đối trỏ kernel prepare phải được trỏ lại raw_root"
+    )
+    assert got[2]["lidar_path"] == "/somewhere/else/x.bin"
 
 
 # --- bootstrap.py khong duoc push cung main.py ----------------------------
@@ -394,3 +402,75 @@ def test_every_data_paths_call_unpacks_four_values():
             "data_paths trả 4 (root, ann, cache, raw_root)"
         )
     assert found >= 2, f"chỉ thấy {found} lời gọi data_paths, kỳ vọng >= 2"
+
+
+def test_infos_from_prepare_have_absolute_paths_to_the_prepare_kernel():
+    """Ghi lại dữ kiện đo được, để không ai "sửa" hàm thành bỏ qua path tuyệt đối.
+
+    Đo trực tiếp file infos của output kernel prepare (2026-11-30, 323 info):
+
+        '/root/prepare_nuscenes/nuscenes_root/samples/LIDAR_TOP/n015-...bin'
+        323/323 là đường dẫn tuyệt đối
+
+    ``/root/prepare_nuscenes/`` chỉ tồn tại trong kernel prepare. Nếu
+    ``absolutise_lidar_paths`` bỏ qua path tuyệt đối (như bản đầu của tôi) thì
+    ``patched=0`` và ``LoadPointsFromFile`` nổ ngay batch đầu.
+    """
+    text = MAIN.read_text()
+    start = text.index("def absolutise_lidar_paths")
+    body = text[start:text.index(chr(10) + "def ", start + 10)]
+    assert "os.path.isabs" not in body, (
+        "không được bỏ qua đường dẫn tuyệt đối — infos từ kernel prepare trỏ "
+        "vào /root/prepare_nuscenes/, không tồn tại trên kernel train"
+    )
+    assert "samples/LIDAR_TOP/" in body, "phải nhận diện qua đuôi samples/LIDAR_TOP/"
+    assert "323/323" in body, "docstring phải ghi con số đo được"
+
+
+def test_dataset_root_keeps_a_trailing_separator():
+    """``dataset_root`` phải có "/" cuối — YAML vendor nối **chuỗi**, không join.
+
+    ``configs/nuscenes/default.yaml:85``:
+        info_path: ${dataset_root + "nuscenes_dbinfos_train.pkl"}
+
+    Nên ``dataset_root="/x/nuscenes_prepared"`` cho ra
+    ``/x/nuscenes_preparednuscenes_dbinfos_train.pkl``. Kernel v4 nổ đúng kiểu đó
+    (nhưng ở dạng tương đối, do namespace chưa được đặt — xem test bên dưới).
+
+    ``DataBaseSampler`` thì dùng ``os.path.join(self.dataset_root, info["path"])``
+    (``dbsampler.py:258``) nên nó chịu được cả hai; YAML mới là chỗ cần "/".
+    """
+    text = MAIN.read_text()
+    start = text.index("def build_dataset_config")
+    body = text[start:text.index(chr(10) + "def ", start + 10)]
+    assert "endswith(os.sep)" in body, (
+        "dataset_root phải được thêm '/' nếu thiếu (YAML nối chuỗi)"
+    )
+    assert body.count("endswith(os.sep)") >= 2, (
+        "cả namespace lẫn dataset_cfg đều cần '/' cuối"
+    )
+
+
+def test_namespace_is_built_from_a_deep_copy_of_cfg():
+    """``${dataset_root}`` resolve phải lấy từ cfg **đã sửa**, không phải bản gốc.
+
+    ``scripts/sspp_infer.py:237`` dùng ``_resolve(merged, _wrap(merged))`` — namespace
+    chính là cây config, sau khi đã gán giá trị. Bản đầu của tôi tạo
+    ``namespace = dict(cfg)`` riêng (shallow copy) rồi gán ``namespace["dataset_root"]``,
+    nhưng vì resolve đọc từ chính ``namespace`` nên tưởng là được — sai ở chỗ
+    ``cfg`` gốc vẫn có ``dataset_root: data/nuscenes/`` và đường dẫn con được
+    resolve từ đâu đó khác. Đã nổ thật trên kernel v4:
+
+        FileNotFoundError: ObjectPaste: DataBaseSampler:
+        'data/nuscenes/nuscenes_dbinfos_train.pkl'
+
+    Khoá lại: phải deepcopy trước khi gán, để không mutate ``cfg`` dùng chung.
+    """
+    text = MAIN.read_text()
+    start = text.index("def build_dataset_config")
+    body = text[start:text.index(chr(10) + "def ", start + 10)]
+    assert "copy.deepcopy(cfg)" in body, (
+        "namespace phải là copy.deepcopy(cfg) — shallow copy làm hỏng cfg gốc "
+        "và các lần build arm khác"
+    )
+    assert "namespace[" in body and "dataset_root" in body
