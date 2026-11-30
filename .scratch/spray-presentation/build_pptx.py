@@ -482,20 +482,20 @@ def s10_charts():
     lead(s, 1.80, "Vế thật: RoadSpray Crafter static, 3.858 frame. Vế sinh: generator mặc "
                   "định, 8 seed, CI95 bootstrap. Cùng hộp đo 18–38 m sau mặt đuôi xe, cùng "
                   "operator DBSCAN như paper §III-A; Δ = d_step = |v|·Δt.", w=11.2, size=11)
-    charts = [("chart-cpf.png", "Số cụm/frame", "thật 7,7 / 26,1 / 16,9 vs sinh 2,8 / 5,8 / 3,9 → thiếu 0,22–0,36×"),
-              ("chart-pts.png", "Điểm/cụm p50", "thật 6 / 7 / 8 vs sinh 6 / 7 / 6,5 → khớp 1,00×"),
-              ("chart-radius.png", "Bán kính p50", "thật 0,31–0,35 m vs sinh 0,33–0,39 m → lệch 0,77–1,04×")]
+    charts = [("chart-cpf.png", "Số cụm/frame", "thật 7,7 / 26,1 / 16,9 vs sinh 2,8 / 5,8 / 3,9 (thiếu 0,22–0,36×)"),
+              ("chart-pts.png", "Điểm/cụm p50", "thật 6 / 7 / 8 vs sinh 6 / 7 / 6,5 (khớp 1,00×)"),
+              ("chart-radius.png", "Bán kính p50", "thật 0,31–0,35 m vs sinh 0,33–0,39 m (lệch 0,77–1,04×)")]
     cw, gap = 3.72, 0.29
     for i, (img, lab, cap) in enumerate(charts):
         x = ML + i * (cw + gap)
-        card(s, x, 2.85, cw, 3.05, fill=WHITE)
-        s.shapes.add_picture(str(HERE / img), Inches(x + 0.14), Inches(2.97),
-                             Inches(cw - 0.28), Inches(2.30))
-        text(s, x + 0.18, 5.33, cw - 0.36, 0.48,
+        card(s, x, 2.82, cw, 3.24, fill=WHITE)
+        s.shapes.add_picture(str(HERE / img), Inches(x + 0.14), Inches(2.94),
+                             Inches(cw - 0.28), Inches(2.26))
+        text(s, x + 0.18, 5.28, cw - 0.36, 0.70,
              [(f"{lab} — ", {"bold": True, "color": BLUEINK}), (cap, {})],
-             size=9, color=MUTED, spacing=1.35)
-    card(s, ML, 6.05, CW, 0.72, fill=PALE, line=None, accent=BLUE)
-    text(s, ML + 0.22, 6.14, CW - 0.44, 0.55,
+             size=8.5, color=MUTED, spacing=1.35)
+    card(s, ML, 6.22, CW, 0.68, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.22, 6.30, CW - 0.44, 0.52,
          [("Generator đúng mật độ điểm mỗi cụm và cỡ cụm; thiếu số cụm", {"bold": True}),
           (" — cơ chế hụt nằm ở cluster_rate, không phải p_det. Số @100 km/h so được trực "
            "tiếp với paper (Fig. 4, 10, 11 đều ở 100 km/h).", {})],
@@ -553,7 +553,7 @@ def s12_pipeline():
     n = len(stops)
     span = CW - 0.4
     step = span / (n - 1)
-    line = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(ML + 0.2), Inches(3.07),
+    line = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(ML + 0.2), Inches(3.35),
                               Inches(span), Inches(0.018))
     line.fill.solid()
     line.fill.fore_color.rgb = LINE
@@ -568,12 +568,12 @@ def s12_pipeline():
         ring.line.color.rgb = BLUE
         ring.line.width = Pt(2.4)
         ring.shadow.inherit = False
-        text(s, cx - 0.90, 3.55, 1.80, 0.26, name, size=11.5, bold=True, color=INK,
+        text(s, cx - 0.90, 3.86, 1.80, 0.26, name, size=12, bold=True, color=INK,
              align=PP_ALIGN.CENTER)
-        text(s, cx - 0.90, 3.84, 1.80, 0.55, desc.replace("\n", " "), size=8.5,
+        text(s, cx - 0.90, 4.16, 1.80, 0.55, desc.replace("\n", " "), size=9,
              color=MUTED, align=PP_ALIGN.CENTER, spacing=1.3)
-    card(s, ML, 5.55, CW, 0.62, fill=PALE, line=None, accent=BLUE)
-    text(s, ML + 0.22, 5.68, CW - 0.44, 0.4,
+    card(s, ML, 5.45, CW, 0.72, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.22, 5.58, CW - 0.44, 0.45,
          [("Nguồn: ", {"bold": True}),
           ("docs/train-pipeline-graph.html · 25 node, 26 edge. Mini run đã chạy hết luồng; "
            "phần còn thiếu là tài nguyên cho full nuScenes.", {})], size=10.5, color=MUTED)
@@ -618,14 +618,14 @@ def s13_normalize():
     text(s, ML + 9.46, 4.42, 2.2, 0.5,
          "Ảnh: lead ✓ x=50 m · |y|≤5 m", size=8.5, color=MUTED, spacing=1.3)
 
-    card(s, ML, 5.22, CW, 0.72, fill=PALE, line=None, accent=BLUE)
-    text(s, ML + 0.22, 5.33, CW - 0.44, 0.55,
+    card(s, ML, 5.18, CW, 0.98, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.22, 5.29, CW - 0.44, 0.80,
          [("Vì sao bốc tốc độ: ", {"bold": True}),
           ("nuScenes đô thị có p50 18,4 km/h, dưới ngưỡng 50 km/h của bảng cụm (generator "
            "trả 0 cụm). Vận tốc không nằm trong đầu vào của detector, nên plume dùng một "
            "tốc độ trong miền hiệu chuẩn 50–130 km/h — phải khai rõ đây không phải tốc độ "
            "của frame.", {})], size=10, color=MUTED, spacing=1.4)
-    codechip(s, 6.14, "spray/nuscenes_context.py:60 · :137 · :207 · :264")
+    codechip(s, 6.30, "spray/nuscenes_context.py:60 · :137 · :207 · :264")
     footer(s, "Phần 3 · Chuẩn hoá dữ liệu")
 
 
