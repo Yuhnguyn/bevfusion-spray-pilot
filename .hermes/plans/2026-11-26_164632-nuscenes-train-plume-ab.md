@@ -157,6 +157,18 @@ pooled test human = 36 scene (đúng ADR-0006 D1); pooled test human+pseudo = 20
 Nếu dùng được pseudo cho eval thì công suất tăng **2,4×** so với n=36 — nhưng đó là **hàng phụ**,
 không phải hàng quyết định (§Task 24).
 
+**Vì sao hàng phụ chứ không phải hàng quyết định** (§Task 24b, chốt 2026-11-30):
+pseudo **dùng được** để so Δ(A,B) — cùng nhãn cho cả hai arm, paired, 6.012 frame
+test, nên CI hẹp hơn nhiều so với n=36. Cái **không** làm được là báo số tuyệt đối
+so với paper (pseudo scene `itr 2…6`, khác độ khó) và tin tuyệt đối vào thứ hạng
+(nhãn pseudo là hàm của chính point cloud; arm B được train để tách điểm xe khỏi
+nhiễu spray, nên có thể khớp quy tắc DBSCAN tốt hơn vì lý do không phải tổng quát
+hoá — đây là **giả thuyết**, chưa đo).
+
+Điều kiện để pseudo được dùng làm chỉ báo sớm: **thứ hạng A/B trên pseudo phải
+khớp thứ hạng trên human**. Đó là việc của ticket `14-rank-check-pseudo.md`, chạy
+sau T23 và trước khi tin bất kỳ con số pseudo nào.
+
 ---
 
 ## Architecture / proposed approach
@@ -1623,10 +1635,30 @@ Kỳ vọng: `ModuleNotFoundError: No module named 'scripts.build_sspp_pseudo_bo
 Nguồn: ``.scratch/roadspray-cal/pseudo-boxes.md`` (validate held-out 3-fold:
 BEV IoU p5 0,844 / p50 0,929 / p95 0,976; 3D IoU p50 0,872; 99,8 % frame ≥ 0,7).
 
-**Chỉ dùng cho TRAIN.** Không dùng cho val/test/metric: 3D IoU p50 0,872 nghĩa là
-metric trên pseudo box bị chính label noise chi phối. Ngoài ra pseudo scene là
-``itr_after_water`` 2…6 (khô hơn) còn 36 scene human đều ``itr = 1`` ⇒ đổi cả
-phân bố spray, không chỉ đổi nhãn.
+**Chỉ dùng cho TRAIN, và làm hàng phụ khi so A/B.** Không dùng làm hàng quyết
+định và không báo số tuyệt đối so với paper. Ba lý do, đo được:
+
+1. **Mỗi frame đúng một box.** ``INFOS`` nuScenes/SSPP có 1 object/frame cho cả
+   36 human lẫn 14.763 pseudo (``box/frame p50 = 1, mean = 1.00``). Bài toán là
+   "tìm chiếc xe dẫn đường", không phải detect mọi vật; mAP trên 1 box/frame là
+   thống kê thô, một frame trượt làm recall nhảy 1/N.
+2. **Nhãn là hàm của chính point cloud.** ``_primary_cluster`` chạy DBSCAN trên
+   điểm rồi lấy cụm đông nhất làm box. Chấm trên nhãn này là đo "mạng có tái tạo
+   được quy tắc gom cụm hình học", không phải "mạng có nhìn ra xe".
+3. **Số tuyệt đối không so được với paper.** Pseudo scene là ``itr_after_water``
+   2…6 (khô hơn: 122 điểm/frame @50–70 m) còn 36 human scene đều ``itr = 1``
+   (264 điểm/frame). Đây là khác biệt về *độ khó*, nên so số tuyệt đối là so hai
+   bài khác nhau.
+
+**Điều KHÔNG phải lý do chặn** (đã sửa 2026-11-30, bản cũ ghi sai): "pseudo scene
+khô hơn ⇒ đổi phân bố spray". Generator rút ``wfh`` **mù theo scene**
+(``spray/plume_context.py:220-243``, ``WFH_MIN_MM=0.1``, ``WFH_MAX_MM=1.2``,
+``sample_wfh_mm`` hash ``scene_token``), không đọc ``itr_after_water``. Arm A và
+arm B nhận **cùng** một ``wfh`` trên cùng frame, nên paired A/B tự khử biến đó.
+
+Vì vậy pseudo **dùng được** để so Δ(A,B) nội bộ — với một điều kiện kiểm được:
+thứ hạng A/B trên pseudo phải khớp thứ hạng trên human. Xem ticket
+``14-rank-check-pseudo.md``.
 """
 
 from __future__ import annotations
@@ -2263,7 +2295,10 @@ Bắt buộc:
 2. `assert info.get("pseudo") is not True` khi `--split` là `val`/`test` và cờ
    `--allow-pseudo-eval` **không** bật — pseudo box không được lọt vào hàng quyết định;
 3. In bảng `scene × arm → {tp, fp, fn, recall, fp_per_frame, det_per_frame, score_p50}`;
-4. Báo effect size + CI95 bootstrap theo scene (B = 20 000), **không** pass/fail.
+4. Báo effect size + CI95 bootstrap theo scene (B = 20 000), **không** pass/fail;
+5. In thêm dòng `RANK <arm_win> human=<A|B> pseudo=<A|B> match=<0|1>` khi chạy
+   **cả hai** bộ test trong cùng một lần — xem T24b. Không có dòng này thì không
+   được tin con số pseudo.
 
 **Verify:** `$PY -m pytest tests/test_ab_eval.py -q` → `≥ 5 passed`
 
@@ -2293,6 +2328,22 @@ $PY scripts/ab_eval.py --folds data/sspp_folds.json --split all \
 - Δreal−clean đo được trên cùng harness = **+2,07** ⇒ thang đo có chỗ cho tín hiệu.
 
 **Commit:** `measure(eval): A/B trên SSPP, hàng human + hàng pseudo khai riêng`
+
+#### T24b. Kiểm thứ hạng trước khi tin pseudo — `14-rank-check-pseudo.md`
+
+Chốt 2026-11-30. Nội dung: chấm **cả hai arm trên cả hai bộ test** trong một lần
+chạy, in `RANK` với `match=0|1`, và **chặn cứng** việc báo số pseudo khi `match=0`.
+
+Vì sao cần: pseudo dùng được để so Δ(A,B) (cùng nhãn hai arm, paired, 6.012 frame
+⇒ CI hẹp), nhưng có một đường thiên lệch **có hướng** chưa loại trừ — arm B được
+train để tách điểm xe khỏi nhiễu spray, pseudo label do DBSCAN sinh từ điểm, nên B
+có thể khớp quy tắc đó tốt hơn *vì lý do khác* tổng quát hoá. Thiên lệch có hướng
+thì paired A/B **không** tự khử. So thứ hạng với human là cách duy nhất kiểm được.
+
+Không làm được gì nếu `match=0`: phải báo "pseudo không dùng được làm chỉ báo cho
+thí nghiệm này", và chỉ còn hàng human n=36 (MDE 0,90 det/frame).
+
+**Verify:** `$PY -m pytest tests/test_ab_eval.py -q` → `≥ 8 passed` (5 của T23 + 3 mới).
 
 #### T25. Ghi kết quả vào doc, gắn nhãn nguồn
 
