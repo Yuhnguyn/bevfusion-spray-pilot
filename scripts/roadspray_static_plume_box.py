@@ -221,7 +221,15 @@ def main() -> None:
     parser.add_argument("--speed", type=int, default=0)
     parser.add_argument("--water", type=int, default=0)
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--slice-widths", default="",
+                        help="CSV do rong lat (m), vd '1.3889,2.5'; rong = "
+                             "SLICE_WIDTHS_M mac dinh. Dung de do dung "
+                             "d_step = |v|*dt cho tung toc do (Δ = d_step).")
     args = parser.parse_args()
+    if args.slice_widths:
+        global SLICE_WIDTHS_M
+        SLICE_WIDTHS_M = tuple(
+            float(v) for v in args.slice_widths.split(",") if v.strip())
 
     to_velodyne = sensor_to_velodyne(args.meta)
     ego_forward = (to_velodyne @ np.array([1.0, 0.0, 0.0, 1.0]))[:3] \

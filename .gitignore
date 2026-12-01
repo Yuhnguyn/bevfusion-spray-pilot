@@ -37,6 +37,12 @@ graphify-out/
 .scratch/*/tmp/**/*.xlsx
 .scratch/*/tmp/**/*.jsonl
 .scratch/*/tmp/**/*.json
+# NGOẠI LỆ: plume_crafter_v5.jsonl là NGUỒN của toàn bộ vế "thật" trong
+# docs/measurements/{generator-vs-real-features,roadspray-static-clusters-by-speed}.md
+# và §3 của doc đầu đọc cứng đường dẫn này (features_delta_dstep.py:40).
+# 11,8 MB thô nhưng git nén còn ~1,4 MB. Không tái lập nhanh được nếu mất (13 phút
+# chạy lại roadspray_static_plume_box.py trên 81 bag).
+!.scratch/roadspray-cal/tmp/plume_crafter_v5.jsonl
 .scratch/*/tmp/**/*.png
 .scratch/*/tmp/**/*.mp4
 .scratch/*/tmp/**/*.txt
@@ -70,7 +76,14 @@ kaggle/*/bundles/
 
 # .scratch/tmp/ = sân nháp một lần (script đo + output JSON/TXT của các phiên A3/A3-V/D2/
 # cổng C). Không nằm trên đường chạy, mọi kết luận đã chép vào docs/measurements/.
-.scratch/tmp/
+# Dùng "tmp/*" (không phải "tmp/") để còn negation được — git không re-include file
+# nằm trong một thư mục đã bị loại.
+.scratch/tmp/*
+# NGOẠI LỆ: features_delta_dstep.{py,json} là nguồn của bảng chính §3
+# (docs/measurements/generator-vs-real-features.md) và §8 trỏ thẳng vào chúng để
+# chạy lại. 8,7 KB, đọc jsonl thật từ .scratch/roadspray-cal/tmp (symlink, không commit).
+!.scratch/tmp/features_delta_dstep.py
+!.scratch/tmp/features_delta_dstep.json
 
 # Clip viz sinh ra (tạo lại bằng .scratch/tmp/viz_gen.py) — nặng, không thuộc repo
 .scratch/clips/
