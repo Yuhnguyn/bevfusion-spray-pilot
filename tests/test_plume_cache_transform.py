@@ -92,13 +92,27 @@ def test_cache_object_is_reused_without_mutation(tmp_path):
 
 
 class _FakePoints:
-    """Giả lập ``mmdet3d.core.points.BasePoints`` đủ để bắt lỗi mất type.
+    """Giả lập ``mmdet3d.core.points.BasePoints`` **khít** với vendor.
 
-    Chỉ cài những gì pipeline vendor gọi thật (xem
-    ``transforms_3d.py``/``formating.py``): ``coord``, ``rotate``,
-    ``translate``, ``scale``, ``flip``, ``in_range_3d``, ``tensor``.
-    Mỗi method raise ``AttributeError`` nếu ai đó truyền ndarray vào — đúng
-    như vendor sẽ làm.
+    Cài đúng những gì pipeline vendor gọi (``transforms_3d.py`` /
+    ``formating.py``): ``coord``, ``rotate``, ``translate``, ``scale``,
+    ``flip``, ``in_range_3d``, ``tensor``.
+
+    **Cố ý KHÔNG cài ``__array__``.** Vendor cũng không có (``base_points.py``):
+    nó là class Python thuần, bọc ``torch.Tensor`` ở ``.tensor``, **có**
+    ``__len__`` (dòng 348) và ``__getitem__`` (dòng 274) — và ``__getitem__(int)``
+    trả một **``BasePoints`` mới**, không phải một hàng số.
+
+    Chính tổ hợp đó làm ``np.asarray(points)`` nổ thật trên kernel v8: NumPy
+    thấy object như sequence, lặp 268112 lần, mỗi lần nhận một object ⇒
+
+        ValueError: setting an array element with a sequence. The requested
+        array has an inhomogeneous shape after 1 dimensions. The detected
+        shape was (268112,) + inhomogeneous part.
+
+    Bản trước của fake này **có** ``__array__`` nên ``np.asarray`` chạy trót
+    lọt trong test mà nổ thật trên GPU — fake dễ hơn thật ⇒ test xanh ⇒ lỗi lọt
+    8 lượt kernel. Đừng nới lại.
     """
 
     def __init__(self, tensor, points_dim=5, attribute_dims=None):
@@ -109,8 +123,21 @@ class _FakePoints:
     def __len__(self):
         return self.tensor.shape[0]
 
-    def __array__(self, dtype=None):
-        return self.tensor if dtype is None else self.tensor.astype(dtype)
+    def __getitem__(self, item):
+        """Như vendor: trả ``BasePoints`` mới, **không** trả hàng số.
+
+        Phải raise ``IndexError`` khi ra ngoài biên — protocol sequence của NumPy
+        dựa vào đó để dừng. Vendor cũng vậy: ``self.tensor[item]`` với torch
+        raise ``IndexError``. Thiếu chỗ này thì ``np.asarray`` lặp **vô hạn**
+        (slice rỗng không bao giờ báo lỗi) và test treo thay vì nổ.
+        """
+        if isinstance(item, int):
+            if not -len(self) <= item < len(self):
+                raise IndexError(item)
+            return type(self)(
+                self.tensor[item : item + 1], self.points_dim, self.attribute_dims
+            )
+        return type(self)(self.tensor[item], self.points_dim, self.attribute_dims)
 
     @property
     def coord(self):
@@ -217,3 +244,53 @@ def test_ndarray_input_still_returns_ndarray(tmp_path):
 
     assert isinstance(out["points"], np.ndarray)
     assert out["points"].shape == (7, 5)
+
+
+def test_as_array_reads_tensor_instead_of_iterating_the_object(tmp_path):
+    """``_as_array`` phải đọc ``.tensor``, không được ``np.asarray(obj)``.
+
+    ``BasePoints`` thật không có ``__array__``/``__len__`` (``base_points.py:7``).
+    ``np.asarray`` duyệt nó như sequence các thuộc tính ⇒ mảng răng cưa ⇒
+
+        ValueError: setting an array element with a sequence...
+
+    Đã nổ thật trên kernel v8 ở ``plume_cache_transform.py:73``. Test này ghim
+    hành vi đúng trên một object **không** có ``__array__``, giống hệt vendor.
+    """
+    from spray.plume_cache_transform import _as_array
+
+    raw = np.arange(20, dtype=np.float32).reshape(4, 5)
+    points = _FakePoints(raw)  # không có __array__, không có __len__
+
+    got = _as_array(points)
+
+    assert isinstance(got, np.ndarray)
+    assert got.shape == (4, 5), got.shape
+    assert got.dtype == np.float32
+    np.testing.assert_array_equal(got, raw)
+
+
+def test_transform_works_when_points_lack_dunder_array(tmp_path):
+    """Cả transform phải chạy với object không có ``__array__``."""
+    import numpy as np
+
+    from spray.plume_cache_transform import PlumeCacheTransform
+
+    cache_path = tmp_path / "cache.npz"
+    np.savez(
+        cache_path,
+        tokens=np.array(["tok"]),
+        offsets=np.array([0, 2], dtype=np.int64),
+        points=np.array([[1, 0, 0, 0, 1], [2, 0, 0, 0, 1]], dtype=np.float32),
+    )
+
+    transform = PlumeCacheTransform(str(cache_path))
+    raw = np.zeros((10, 5), dtype=np.float32)
+    results = {"points": _FakePoints(raw), "metadata": {"token": "tok"}}
+
+    out = transform(results)
+
+    assert out["points_clean"].shape == (10, 5)
+    assert isinstance(out["points"], _FakePoints), "phải giữ type"
+    assert out["points"].tensor.shape == (12, 5), out["points"].tensor.shape
+    assert out["spray_stats"]["injected"] == 2

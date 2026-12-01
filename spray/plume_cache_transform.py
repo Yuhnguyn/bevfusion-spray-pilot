@@ -70,7 +70,7 @@ class PlumeCacheTransform:
 
     def __call__(self, results: dict) -> dict:
         original = results["points"]
-        points = np.asarray(original, dtype=np.float32)
+        points = _as_array(original)
         results["points_clean"] = points.copy()
         if not self.enabled:
             return results
@@ -84,6 +84,35 @@ class PlumeCacheTransform:
         results["points"] = _like(original, merged)
         results["spray_stats"] = {"injected": int(detections.shape[0])}
         return results
+
+
+def _as_array(points) -> np.ndarray:
+    """Đọc ``points`` ra ndarray ``(N, D)`` float32, chịu được cả ``BasePoints``.
+
+    **Không** dùng ``np.asarray(points)``. ``BasePoints`` là class Python thuần
+    (``base_points.py:7``) bọc ``torch.Tensor`` ở ``.tensor``, **không** có
+    ``__array__``/``__len__``. NumPy vì thế duyệt nó như một sequence các thuộc
+    tính, ra mảng răng cưa, và nổ thật trên kernel v8:
+
+        File "spray/plume_cache_transform.py", line 73, in __call__
+            points = np.asarray(original, dtype=np.float32)
+        ValueError: setting an array element with a sequence. The requested array
+        has an inhomogeneous shape after 1 dimensions. The detected shape was
+        (268112,) + inhomogeneous part.
+
+    Laptop không có mmdet3d nên test cũ chỉ thấy ndarray và không bắt được lỗi
+    này — đó là lý do nó lọt tới lượt GPU thứ 8.
+    """
+    if isinstance(points, np.ndarray):
+        return np.asarray(points, dtype=np.float32)
+    tensor = getattr(points, "tensor", None)
+    if tensor is not None:
+        # Vendor giữ ``torch.Tensor`` (``base_points.py:31``); một số fake trong
+        # test giữ ndarray. Chịu cả hai.
+        if hasattr(tensor, "detach"):
+            tensor = tensor.detach().cpu().numpy()
+        return np.asarray(tensor, dtype=np.float32)
+    return np.asarray(points, dtype=np.float32)
 
 
 def _like(original, array: np.ndarray):
