@@ -357,9 +357,16 @@ def write_gt_database(
         "points": total_points,
     }
 
+    # In số cột — đây là thứ tôi đã KHÔNG kiểm được sau prepare v5, phải tải
+    # pkl về máy mới biết (14024/14024 box đều 9 cột). Lần này in ngay trong
+    # log để một lượt GPU là đủ.
+    stored_shapes = sorted(
+        {tuple(np.asarray(row["box3d_lidar"]).shape) for rows in database.values() for row in rows}
+    )
     print(
         f"DBINFOS_OK classes={summary['classes']} boxes={summary['boxes']} "
-        f"files={summary['files']} points={summary['points']}"
+        f"files={summary['files']} points={summary['points']} "
+        f"box_shape={stored_shapes}"
     )
     for name in sorted(database):
         rows = database[name]

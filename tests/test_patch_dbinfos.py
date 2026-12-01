@@ -543,3 +543,35 @@ def test_box3d_lidar_replaces_nan_velocity_with_zero(tmp_path):
 
     assert stored.shape == (9,), stored.shape
     np.testing.assert_allclose(stored[7:9], [0.0, 0.0])
+
+
+def test_logs_box_shape_so_a_gpu_round_is_enough(tmp_path, capsys):
+    """``DBINFOS_OK`` phải in ``box_shape``.
+
+    Prepare v6 sinh dbinfos đúng 9 cột nhưng log không nói gì về số cột —
+    phải tải pkl 2,5 MB về máy rồi ``pickle.load`` mới biết. Thêm ``box_shape``
+    để một lượt GPU là đủ.
+    """
+    import numpy as np
+
+    from scripts.patch_dbinfos import write_gt_database
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    np.array([[1.0, 0.0, 0.5, 0.1]], dtype=np.float32).tofile(raw / "a.bin")
+
+    info = {
+        "token": "tokS",
+        "lidar_path": "a.bin",
+        "gt_boxes": np.array([[1.5, 0.0, 0.5, 2.0, 4.0, 1.5, 0.0]], dtype=np.float32),
+        "gt_names": np.array(["car"]),
+        "gt_velocity": np.array([[1.0, 2.0]], dtype=np.float32),
+    }
+
+    out = tmp_path / "out"
+    out.mkdir()
+    write_gt_database([info], raw, out, "nuscenes")
+
+    captured = capsys.readouterr().out
+    assert "DBINFOS_OK" in captured, captured
+    assert "box_shape=[(9,)]" in captured, captured
