@@ -157,6 +157,18 @@ pooled test human = 36 scene (đúng ADR-0006 D1); pooled test human+pseudo = 20
 Nếu dùng được pseudo cho eval thì công suất tăng **2,4×** so với n=36 — nhưng đó là **hàng phụ**,
 không phải hàng quyết định (§Task 24).
 
+**Vì sao hàng phụ chứ không phải hàng quyết định** (§Task 24b, chốt 2026-11-30):
+pseudo **dùng được** để so Δ(A,B) — cùng nhãn cho cả hai arm, paired, 6.012 frame
+test, nên CI hẹp hơn nhiều so với n=36. Cái **không** làm được là báo số tuyệt đối
+so với paper (pseudo scene `itr 2…6`, khác độ khó) và tin tuyệt đối vào thứ hạng
+(nhãn pseudo là hàm của chính point cloud; arm B được train để tách điểm xe khỏi
+nhiễu spray, nên có thể khớp quy tắc DBSCAN tốt hơn vì lý do không phải tổng quát
+hoá — đây là **giả thuyết**, chưa đo).
+
+Điều kiện để pseudo được dùng làm chỉ báo sớm: **thứ hạng A/B trên pseudo phải
+khớp thứ hạng trên human**. Đó là việc của ticket `14-rank-check-pseudo.md`, chạy
+sau T23 và trước khi tin bất kỳ con số pseudo nào.
+
 ---
 
 ## Architecture / proposed approach
@@ -1412,7 +1424,7 @@ Ba file cần: `sample_data.json` (sweep nào dùng ego_pose nào), `ego_pose.js
 |---|---|
 | `LoadMultiViewImageFromFiles`, `ImageAug3D`, `ImageNormalize`, `GridMask` | checkpoint có **0** key `encoders.camera` (126 key lidar) ⇒ vô nghĩa; config đã `use_camera: false` |
 | `LoadBEVSegmentation` | cần `maps/expansion/*.json`; Mini chỉ có 4 `maps/*.png` ⇒ crash frame đầu. Đầu map đã `null` |
-| `ObjectPaste` | `dbsampler.py:118` `mmcv.load(info_path)` **ngay lúc `__init__`**, cần `nuscenes_dbinfos_train.pkl`; mà `gt_paste_stop_epoch: -1` ⇒ không bao giờ chạy ⇒ bỏ cả hai phía |
+| `ObjectPaste` | `dbsampler.py:118` `mmcv.load(info_path)` **ngay lúc `__init__`**, cần `nuscenes_dbinfos_train.pkl`. **`gt_paste_stop_epoch` là `15` ở nhánh LiDAR, không phải `-1`** — xem đính chính dưới |
 
 Còn 10 mục lidar thuần, giữ nguyên.
 
@@ -1433,6 +1445,111 @@ Bụi chỉ ~0,1 % số điểm ⇒ nếu mật độ sai 6 lần thì không th
 "n_points arm B > arm A"**, đừng tin là transform đã chạy.
 
 **Commit:** `feat(train): nối plume cache vào pipeline lidar-only`
+
+#### T14c. ĐÍNH CHÍNH 2026-11-30 — plan lệch thực tế ở ba chỗ
+
+Ghi lại sau khi đo lại code thật, để người đọc sau không tin bảng phía trên
+nguyên xi.
+
+**1. `gt_paste_stop_epoch` là `15`, không phải `-1`.**
+
+```
+mit/bevfusion/configs/nuscenes/default.yaml:3           gt_paste_stop_epoch: -1
+mit/bevfusion/configs/nuscenes/det/transfusion/secfpn/lidar/default.yaml:5   gt_paste_stop_epoch: 15
+mit/bevfusion/configs/nuscenes/default.yaml:82          stop_epoch: ${gt_paste_stop_epoch}
+```
+
+Nhánh LiDAR (đúng nhánh ta dùng) **ghi đè** `-1` thành `15`. Nghĩa là
+`ObjectPaste` **có chạy** ở epoch 0–14, và nó **cần** `dbinfos` thật. Không
+phải "bỏ cả hai phía" như bảng trên viết — phải **sinh dbinfos** hoặc
+**bỏ `ObjectPaste` ở cả hai arm** một cách có ý thức. Đây chính là lý do phát
+sinh ticket 13 (`sample_idx`).
+
+**2. `spray/ab_config.build_cfg` KHÔNG bỏ transform nào — nó trả nguyên 17 bước.**
+
+Đo thật:
+
+```
+$ python -c "from spray.ab_config import load_base_pipeline; ..."
+train_pipeline: 17 buoc
+  [0] LoadMultiViewImageFromFiles    [9] PointsRangeFilter
+  [1] LoadPointsFromFile            [10] ObjectRangeFilter
+  [2] LoadPointsFromMultiSweeps     [11] ObjectNameFilter
+  [3] LoadAnnotations3D             [12] ImageNormalize
+  [4] ObjectPaste                   [13] GridMask
+  [5] ImageAug3D                    [14] PointShuffle
+  [6] GlobalRotScaleTrans           [15] DefaultFormatBundle3D
+  [7] LoadBEVSegmentation           [16] Collect3D
+  [8] RandomFlip3D
+```
+
+`build_cfg` chỉ chèn `PlumeCacheTransform` sau `LoadAnnotations3D`; nó không
+lọc camera, không bỏ `LoadBEVSegmentation`, không bỏ `ObjectPaste`. Trong khi
+bảng phía trên nói phải bỏ **7** transform.
+
+Hệ quả: **`build_cfg` chưa đủ để chạy** — kernel `train_nuscenes/main.py` phải
+làm phần lọc, và **hiện nó chưa làm**. `missing_data()` (dòng 240-248) chỉ
+*kiểm tra sự hiện diện* của `dbinfos`/`maps` khi thấy tên transform trong
+pipeline, tức nó **đòi** hai thứ đó chứ không bỏ bước nào.
+
+Đây là việc còn hở, chưa có ticket. Phải chốt: bỏ transform ở đâu — trong
+`build_cfg` (một chỗ duy nhất, test `assert_one_difference` vẫn đúng vì bỏ
+giống nhau ở cả hai arm) hay trong kernel. **Nên làm trong `build_cfg`**, vì
+đó là nguồn duy nhất quyết định "bước nào", và bỏ ở cả hai arm nên bất biến
+"khác đúng một đường" vẫn giữ.
+
+**3. `use_camera` không được xử lý ở đâu cả.**
+
+```
+mit/bevfusion/configs/nuscenes/default.yaml:50   use_camera: true
+$ grep -c use_camera kaggle/train_nuscenes/main.py
+0
+```
+
+Bảng trên nói "config đã `use_camera: false`" — **sai cho file này**. Đó là
+config của nhánh LiDAR (`secfpn/lidar/default.yaml`) chỉ đặt
+`model.encoders.camera: null`; nó **không** đặt `use_camera`, nên kế thừa
+`true` từ base. Chừng nào pipeline còn `LoadMultiViewImageFromFiles`, cờ này
+còn đòi ảnh — mà checkpoint lidar-only có **0** key `encoders.camera`.
+
+Nên việc bỏ transform camera **không phải tuỳ chọn cho gọn**, mà là **bắt buộc
+để chạy được**.
+
+**4. `mini_lidar.yaml` — quyết định ở "Câu hỏi mở" số 6 CHƯA được làm.**
+
+Plan chốt: *"VIẾT RIÊNG
+`configs/nuscenes/det/transfusion/secfpn/lidar/mini_lidar.yaml`"* (user,
+2026-11-27). Đo thật:
+
+```
+$ ls mit/bevfusion/configs/nuscenes/det/transfusion/secfpn/lidar/
+default.yaml  pointpillars.yaml  voxelnet.yaml  voxelnet_0p075.yaml
+                ← KHONG co mini_lidar.yaml
+```
+
+Và `spray/ab_config.CONFIG_PATH = "mit/bevfusion/configs/nuscenes/default.yaml"`
+— tức **config base**, trong khi kernel `train_nuscenes/main.py:455` nạp chain
+`model0` = `secfpn/lidar/voxelnet_0p075.yaml`. Hai bên đọc **hai file khác
+nhau**.
+
+Hệ quả: pipeline mà `build_cfg` trả về (17 bước, có camera + map) không phải
+pipeline mà model `model0` mong đợi. Việc này phải chốt trước khi smoke:
+
+- [ ] hoặc tạo `mini_lidar.yaml` kế thừa `voxelnet_0p075.yaml` và bỏ 7
+      transform trong đó, rồi `ab_config.CONFIG_PATH` trỏ vào nó;
+- [ ] hoặc giữ `ab_config` đọc base config và làm phần lọc bằng code (như mục
+      2). Nhưng khi đó phải **chứng minh** pipeline sau lọc khớp cái mà
+      `voxelnet_0p075.yaml` chain cần — không được để hai nguồn sự thật.
+
+**Việc phải làm trước T21b (smoke trên Mini):**
+
+- [ ] `build_cfg` bỏ 7 transform (danh sách ở bảng trên) ở **cả** hai arm;
+- [ ] đặt `use_camera: False` trong config trả về;
+- [ ] test: đếm pipeline sau lọc = 11 bước (17 − 7 + 1 plume ở arm B);
+- [ ] test: arm A và arm B vẫn khác đúng một đường sau khi lọc;
+- [ ] quyết định dứt điểm `ObjectPaste`: hoặc sinh dbinfos (ticket 13) rồi
+      giữ, hoặc bỏ ở cả hai arm và ghi lý do. **Không** để trạng thái "có
+      trong pipeline nhưng thiếu dữ liệu".
 
 ---
 
@@ -1518,10 +1635,30 @@ Kỳ vọng: `ModuleNotFoundError: No module named 'scripts.build_sspp_pseudo_bo
 Nguồn: ``.scratch/roadspray-cal/pseudo-boxes.md`` (validate held-out 3-fold:
 BEV IoU p5 0,844 / p50 0,929 / p95 0,976; 3D IoU p50 0,872; 99,8 % frame ≥ 0,7).
 
-**Chỉ dùng cho TRAIN.** Không dùng cho val/test/metric: 3D IoU p50 0,872 nghĩa là
-metric trên pseudo box bị chính label noise chi phối. Ngoài ra pseudo scene là
-``itr_after_water`` 2…6 (khô hơn) còn 36 scene human đều ``itr = 1`` ⇒ đổi cả
-phân bố spray, không chỉ đổi nhãn.
+**Chỉ dùng cho TRAIN, và làm hàng phụ khi so A/B.** Không dùng làm hàng quyết
+định và không báo số tuyệt đối so với paper. Ba lý do, đo được:
+
+1. **Mỗi frame đúng một box.** ``INFOS`` nuScenes/SSPP có 1 object/frame cho cả
+   36 human lẫn 14.763 pseudo (``box/frame p50 = 1, mean = 1.00``). Bài toán là
+   "tìm chiếc xe dẫn đường", không phải detect mọi vật; mAP trên 1 box/frame là
+   thống kê thô, một frame trượt làm recall nhảy 1/N.
+2. **Nhãn là hàm của chính point cloud.** ``_primary_cluster`` chạy DBSCAN trên
+   điểm rồi lấy cụm đông nhất làm box. Chấm trên nhãn này là đo "mạng có tái tạo
+   được quy tắc gom cụm hình học", không phải "mạng có nhìn ra xe".
+3. **Số tuyệt đối không so được với paper.** Pseudo scene là ``itr_after_water``
+   2…6 (khô hơn: 122 điểm/frame @50–70 m) còn 36 human scene đều ``itr = 1``
+   (264 điểm/frame). Đây là khác biệt về *độ khó*, nên so số tuyệt đối là so hai
+   bài khác nhau.
+
+**Điều KHÔNG phải lý do chặn** (đã sửa 2026-11-30, bản cũ ghi sai): "pseudo scene
+khô hơn ⇒ đổi phân bố spray". Generator rút ``wfh`` **mù theo scene**
+(``spray/plume_context.py:220-243``, ``WFH_MIN_MM=0.1``, ``WFH_MAX_MM=1.2``,
+``sample_wfh_mm`` hash ``scene_token``), không đọc ``itr_after_water``. Arm A và
+arm B nhận **cùng** một ``wfh`` trên cùng frame, nên paired A/B tự khử biến đó.
+
+Vì vậy pseudo **dùng được** để so Δ(A,B) nội bộ — với một điều kiện kiểm được:
+thứ hạng A/B trên pseudo phải khớp thứ hạng trên human. Xem ticket
+``14-rank-check-pseudo.md``.
 """
 
 from __future__ import annotations
@@ -2158,7 +2295,10 @@ Bắt buộc:
 2. `assert info.get("pseudo") is not True` khi `--split` là `val`/`test` và cờ
    `--allow-pseudo-eval` **không** bật — pseudo box không được lọt vào hàng quyết định;
 3. In bảng `scene × arm → {tp, fp, fn, recall, fp_per_frame, det_per_frame, score_p50}`;
-4. Báo effect size + CI95 bootstrap theo scene (B = 20 000), **không** pass/fail.
+4. Báo effect size + CI95 bootstrap theo scene (B = 20 000), **không** pass/fail;
+5. In thêm dòng `RANK <arm_win> human=<A|B> pseudo=<A|B> match=<0|1>` khi chạy
+   **cả hai** bộ test trong cùng một lần — xem T24b. Không có dòng này thì không
+   được tin con số pseudo.
 
 **Verify:** `$PY -m pytest tests/test_ab_eval.py -q` → `≥ 5 passed`
 
@@ -2188,6 +2328,22 @@ $PY scripts/ab_eval.py --folds data/sspp_folds.json --split all \
 - Δreal−clean đo được trên cùng harness = **+2,07** ⇒ thang đo có chỗ cho tín hiệu.
 
 **Commit:** `measure(eval): A/B trên SSPP, hàng human + hàng pseudo khai riêng`
+
+#### T24b. Kiểm thứ hạng trước khi tin pseudo — `14-rank-check-pseudo.md`
+
+Chốt 2026-11-30. Nội dung: chấm **cả hai arm trên cả hai bộ test** trong một lần
+chạy, in `RANK` với `match=0|1`, và **chặn cứng** việc báo số pseudo khi `match=0`.
+
+Vì sao cần: pseudo dùng được để so Δ(A,B) (cùng nhãn hai arm, paired, 6.012 frame
+⇒ CI hẹp), nhưng có một đường thiên lệch **có hướng** chưa loại trừ — arm B được
+train để tách điểm xe khỏi nhiễu spray, pseudo label do DBSCAN sinh từ điểm, nên B
+có thể khớp quy tắc đó tốt hơn *vì lý do khác* tổng quát hoá. Thiên lệch có hướng
+thì paired A/B **không** tự khử. So thứ hạng với human là cách duy nhất kiểm được.
+
+Không làm được gì nếu `match=0`: phải báo "pseudo không dùng được làm chỉ báo cho
+thí nghiệm này", và chỉ còn hàng human n=36 (MDE 0,90 det/frame).
+
+**Verify:** `$PY -m pytest tests/test_ab_eval.py -q` → `≥ 8 passed` (5 của T23 + 3 mới).
 
 #### T25. Ghi kết quả vào doc, gắn nhãn nguồn
 
@@ -2243,6 +2399,25 @@ $PY -m pytest -q 2>&1 | tail -3
 
 > Số test trong bảng là **kỳ vọng**, không phải ràng buộc: nếu một task viết thêm test thì
 > mốc tăng lên. Điều bắt buộc là **0 failed** và không có `skipped`.
+
+#### Số test THẬT, đo 2026-11-30 (`355 passed`)
+
+Bảng trên là kỳ vọng viết 26–28/11 và **đã lỗi thời**. Số đo thật:
+
+| mốc | commit | đo được |
+|---|---|---|
+| ticket 08 (pseudo + folds) | `785187f` | `259 passed` |
+| ticket 09 (ab_config) | `1709df2` | `269 passed` |
+| ticket 10 (train kernel) + fix BasePoints | `07277fa` | `283 passed` |
+| ticket 11 (scene token + frame_index) | `bf5b984` | `289 passed` |
+| ticket 12 (scene_map + prepare kernel) | `af6c885` | `302 passed` |
+| T20b (kaggle_code_sync) | `32b0c71` | `328 passed` |
+| probe kernel (kiểm dữ liệu trước khi đốt GPU) | `d3e733f` | `336 passed` |
+| `--steps` + `--skip-ops` | `40d19e8` | `355 passed` |
+| ticket 13 (patch_dbinfos) | *(đang làm)* | `370 passed` kỳ vọng |
+
+Chênh lệch lớn vì mỗi ticket viết nhiều test hơn kỳ vọng (vd ticket 09 kỳ vọng
++5, thực tế +10).
 
 **Bốn invariant phải đúng ở mọi thời điểm** (nếu sai là đã hỏng thứ khác):
 

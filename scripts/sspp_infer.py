@@ -90,6 +90,19 @@ CONFIG_LEAVES = {
     "voxelnet_0p075.yaml",
     "pointpillars": "mit/bevfusion/configs/nuscenes/det/transfusion/secfpn/lidar/"
     "pointpillars.yaml",
+    # Dây train A/B nhánh `nuscenes-train`: cùng chain `model0` nhưng bỏ 6 bước
+    # camera/map và tắt `use_camera`. File nằm trong repo này (không phải trong
+    # `mit/`) vì `mit/bevfusion/` là pin và `clone_pin()` clone sạch nó trên
+    # Kaggle — file thêm vào đó sẽ biến mất.
+    "mini_lidar": "configs/mini_lidar.yaml",
+}
+
+# Leaf kế thừa chain của leaf khác: (leaf phải merge sau, leaf làm nền).
+# ``mini_lidar`` không tự chứa 17 bước gốc; nó ghi đè lên chain của ``model0``
+# vì ``_chain()`` đi ngược lên gốc ``/`` và file nằm ngoài vendor tree nên không
+# gom được `default.yaml` của vendor.
+CONFIG_BASES = {
+    "mini_lidar": "model0",
 }
 
 # Fixes for the three known defects of the vendored pointpillars.yaml fragment
@@ -191,7 +204,12 @@ def _set_dotted(tree: dict, dotted: str, value) -> None:
 
 
 def load_config(config_name: str, overrides: dict | None = None) -> tuple[dict, list[str]]:
-    """Resolve the vendored leaf the way torchpack would, then patch it."""
+    """Resolve the vendored leaf the way torchpack would, then patch it.
+
+    ``CONFIG_BASES[name]`` khai một leaf nền: chain của nền được merge **trước**,
+    rồi leaf hiện tại merge đè lên. Cần vì leaf ngoài vendor tree không gom được
+    ``default.yaml`` của vendor bằng cách đi ngược thư mục.
+    """
     import yaml
 
     leaf = REPO / CONFIG_LEAVES[config_name]
@@ -201,15 +219,26 @@ def load_config(config_name: str, overrides: dict | None = None) -> tuple[dict, 
             "The pinned vendor tree is required; see docs/adr/0001-mit-bevfusion-pin.md"
         )
     merged: dict = {}
-    files = _chain(leaf)
-    for name in files:
+    files: list[pathlib.Path] = []
+    base_name = CONFIG_BASES.get(config_name)
+    if base_name is not None:
+        base_leaf = REPO / CONFIG_LEAVES[base_name]
+        if not base_leaf.is_file():
+            raise SystemExit(f"GATE_C_FAILED config base missing: {base_leaf}")
+        base_files = _chain(base_leaf)
+        for name in base_files:
+            with name.open() as handle:
+                _merge(merged, yaml.safe_load(handle) or {})
+        files.extend(base_files)
+    for name in _chain(leaf):
         with name.open() as handle:
             _merge(merged, yaml.safe_load(handle) or {})
+        files.append(name)
     resolved = _resolve(merged, _wrap(merged))
     if overrides:
         for dotted, value in overrides.items():
             _set_dotted(resolved, dotted, value)
-    return resolved, [str(path.relative_to(REPO)) for path in files]
+    return resolved, [str(path.relative_to(REPO)) for path in dict.fromkeys(files)]
 
 
 def config_facts(cfg: dict) -> dict:

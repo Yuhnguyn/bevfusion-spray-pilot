@@ -1,0 +1,185 @@
+# nuScenes Mini, LiDAR-only — dây train A/B của nhánh `nuscenes-train`.
+#
+# Vì sao file này tồn tại: config gốc `nuscenes/default.yaml` của vendor là dây
+# **đầy đủ** (camera + map + ObjectPaste) và phải giữ nguyên làm mẫu.
+# Checkpoint `lidar-only-det.pth` có **0** key `encoders.camera`,
+# `use_camera: true` ở config gốc, và Mini chỉ có 4 `maps/*.png` (không có
+# `maps/expansion/*.json`) — chạy nguyên config gốc sẽ chết ở frame đầu.
+#
+# Vì sao file nằm ở ĐÂY chứ không trong `mit/bevfusion/`:
+# `mit/bevfusion/` là **pin** `da93b27` (ADR 0001) và `bootstrap.clone_pin()`
+# git-clone sạch nó trên máy Kaggle, nên bất cứ file nào thêm vào đó sẽ **biến
+# mất** trên Kaggle. Config của thí nghiệm thuộc repo này, không thuộc vendor.
+#
+# Cơ chế kế thừa: `scripts/sspp_infer.load_config("mini_lidar")` merge chain của
+# `model0` (7 file `default.yaml` của vendor + `voxelnet_0p075.yaml`) **trước**,
+# rồi merge file này đè lên — khai báo qua `CONFIG_BASES` trong `sspp_infer.py`.
+# Nên file này chỉ cần khai phần ghi đè; mọi khoá không nhắc tới lấy từ vendor.
+#
+#     configs/default.yaml
+#     configs/nuscenes/default.yaml                          ← train_pipeline, use_camera
+#     configs/nuscenes/det/default.yaml
+#     configs/nuscenes/det/transfusion/default.yaml
+#     configs/nuscenes/det/transfusion/secfpn/default.yaml    ← optimizer: AdamW, lr 1e-4
+#     configs/nuscenes/det/transfusion/secfpn/lidar/default.yaml   ← camera: null, paste_stop 15
+#     .../lidar/voxelnet_0p075.yaml                           ← backbone, voxel, point_cloud_range
+#     ─────────────────────────────────────────────────────── (hết phần vendor)
+#     configs/mini_lidar.yaml                                 ← FILE NÀY, merge đè lên trên
+#
+# Bảy bước bị bỏ (đo từ `nuscenes/default.yaml:55-185`, 17 bước):
+#   1. LoadMultiViewImageFromFiles   không có ảnh trong checkpoint lidar-only
+#   2. ImageAug3D                    tăng cường 2D, vô nghĩa khi không có ảnh
+#   3. LoadBEVSegmentation           cần maps/expansion/*.json; Mini chỉ có *.png
+#   4. ImageNormalize                chuẩn hoá ảnh
+#   5. GridMask                      che ô ảnh
+#   6. Collect3D giữ lại nhưng bỏ khoá `img` và `gt_masks_bev`
+#
+# `ObjectPaste` GIỮ LẠI: `gt_paste_stop_epoch: 15` ở
+# `secfpn/lidar/default.yaml:5` nghĩa là nó **có** chạy ở epoch 0–14 (giá trị
+# `-1` ở base bị nhánh LiDAR ghi đè). Nó cần `nuscenes_dbinfos_train.pkl`, do
+# `scripts/patch_dbinfos.py` sinh — vendor `create_groundtruth_database` hỏng ở
+# pin này (`KeyError: 'sample_idx'`).
+#
+# Muốn tắt `ObjectPaste`: đặt `stop_epoch: 0` và bỏ khối `db_sampler`. **Đừng**
+# bỏ bước này mà để `stop_epoch: 15` — `ObjectPaste` dựng `DataBaseSampler`
+# ngay lúc build transform và chết vì thiếu file.
+
+use_camera: false
+
+input_modality:
+  use_lidar: true
+  use_camera: false
+  use_radar: false
+  use_map: false
+  use_external: false
+
+train_pipeline:
+  -
+    type: LoadPointsFromFile
+    coord_type: LIDAR
+    load_dim: ${load_dim}
+    use_dim: ${use_dim}
+    reduce_beams: ${reduce_beams}
+    load_augmented: ${load_augmented}
+  -
+    type: LoadPointsFromMultiSweeps
+    sweeps_num: 9
+    load_dim: ${load_dim}
+    use_dim: ${use_dim}
+    reduce_beams: ${reduce_beams}
+    pad_empty_sweeps: true
+    remove_close: true
+    load_augmented: ${load_augmented}
+  -
+    type: LoadAnnotations3D
+    with_bbox_3d: true
+    with_label_3d: true
+    with_attr_label: False
+  -
+    type: ObjectPaste
+    stop_epoch: ${gt_paste_stop_epoch}
+    db_sampler:
+      dataset_root: ${dataset_root}
+      info_path: ${dataset_root + "nuscenes_dbinfos_train.pkl"}
+      rate: 1.0
+      prepare:
+        filter_by_difficulty: [-1]
+        filter_by_min_points:
+          car: 5
+          truck: 5
+          bus: 5
+          trailer: 5
+          construction_vehicle: 5
+          traffic_cone: 5
+          barrier: 5
+          motorcycle: 5
+          bicycle: 5
+          pedestrian: 5
+      classes: ${object_classes}
+      sample_groups:
+        car: 2
+        truck: 3
+        construction_vehicle: 7
+        bus: 4
+        trailer: 6
+        barrier: 2
+        motorcycle: 6
+        bicycle: 6
+        pedestrian: 2
+        traffic_cone: 2
+      points_loader:
+        type: LoadPointsFromFile
+        coord_type: LIDAR
+        load_dim: ${load_dim}
+        use_dim: ${use_dim}
+        reduce_beams: ${reduce_beams}
+  -
+    type: GlobalRotScaleTrans
+    resize_lim: ${augment3d.scale}
+    rot_lim: ${augment3d.rotate}
+    trans_lim: ${augment3d.translate}
+    is_train: true
+  -
+    type: RandomFlip3D
+  -
+    type: PointsRangeFilter
+    point_cloud_range: ${point_cloud_range}
+  -
+    type: ObjectRangeFilter
+    point_cloud_range: ${point_cloud_range}
+  -
+    type: ObjectNameFilter
+    classes: ${object_classes}
+  -
+    type: PointShuffle
+  -
+    type: DefaultFormatBundle3D
+    classes: ${object_classes}
+  -
+    type: Collect3D
+    keys:
+      - points
+      - gt_bboxes_3d
+      - gt_labels_3d
+    meta_keys:
+      - lidar2ego
+      - ego2global
+      - lidar_aug_matrix
+      - timestamp
+      - location
+
+# Pipeline test cũng phải bỏ ảnh + map: `data.val.pipeline: ${test_pipeline}`
+# trỏ vào đây, không thì eval lấy bản gốc và chết y như train.
+test_pipeline:
+  -
+    type: LoadPointsFromFile
+    coord_type: LIDAR
+    load_dim: ${load_dim}
+    use_dim: ${use_dim}
+    reduce_beams: ${reduce_beams}
+    load_augmented: ${load_augmented}
+  -
+    type: LoadPointsFromMultiSweeps
+    sweeps_num: 9
+    load_dim: ${load_dim}
+    use_dim: ${use_dim}
+    reduce_beams: ${reduce_beams}
+    pad_empty_sweeps: true
+    remove_close: true
+    load_augmented: ${load_augmented}
+  -
+    type: PointsRangeFilter
+    point_cloud_range: ${point_cloud_range}
+  -
+    type: DefaultFormatBundle3D
+    classes: ${object_classes}
+    with_label: false
+  -
+    type: Collect3D
+    keys:
+      - points
+    meta_keys:
+      - lidar2ego
+      - ego2global
+      - timestamp
+      - location

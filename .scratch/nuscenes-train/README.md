@@ -34,7 +34,7 @@ Generator plume **đã sửa xong** (A8/A9/A10):
 | thứ | giá trị | ghi chú |
 |---|---|---|
 | `MAX_AGE_FACTOR` | **12.0** | trần số học; `4T` là JS `[CODE]`, paper không có |
-| `RADIUS_MAX_M` | **2.0** | p99 lognormal (1,61) < 2,0 < p99,9 (2,79) |
+| `RADIUS_MAX_M` | **`float("inf")`** | **[PAPER]** §III-B không đặt trần cho `r_cl`; trần 2,0 m trước đây là `[CHỌN]` của repo. Xem comment `plume_state.py:79-83` |
 | `diffusion_alpha` | **đã xoá** | mở rộng ngoài paper, đang sai 6,6× |
 | `sample_wfh_mm` | **bật mặc định** | `[PAPER]` §V, mẫu 1 lần/scene, Exp(mean 1,0) clip [0,1;1,2] |
 | miền sinh | **2,5–50 m** | default của `PlumeStateConfig` |
@@ -68,7 +68,7 @@ không có `sample_wfh_mm`). Xung đột ở `spray/plume*.py` phải giải **t
 Cách kiểm nhanh sau merge:
 
 ```bash
-grep -nE 'MAX_AGE_FACTOR|RADIUS_MAX_M' spray/plume_state.py   # phải là 12.0 / 2.0
+grep -nE 'MAX_AGE_FACTOR|RADIUS_MAX_M' spray/plume_state.py   # phải là 12.0 / inf
 grep -c 'sample_wfh_mm' spray/plume.py                        # phải là 3
 grep -rn 'diffusion_alpha' --include=*.py spray/               # phải rỗng
 ```

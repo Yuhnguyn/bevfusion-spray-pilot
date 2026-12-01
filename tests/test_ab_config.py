@@ -81,14 +81,28 @@ def test_removing_the_plume_step_makes_the_invariant_fail():
         assert_one_difference(cfg_a, cfg_b)
 
 
-def test_base_pipeline_matches_the_vendor_yaml():
+def test_base_pipeline_is_the_lidar_only_leaf():
+    """12 bước của `configs/mini_lidar.yaml`, không phải 17 bước của config đầy đủ.
+
+    Đổi 2026-11-30: `ab_config` trước đọc `nuscenes/default.yaml` (17 bước, có
+    camera + map + `use_camera: true`). File đó không dùng được với checkpoint
+    lidar-only — xem `tests/test_mini_lidar_config.py`.
+    """
     base = load_base_pipeline()
     types = [s["type"] for s in base]
 
-    assert len(base) == 17
-    assert types[0] == "LoadMultiViewImageFromFiles"
+    assert len(base) == 12, types
+    assert types[0] == "LoadPointsFromFile"
     assert types[-1] == "Collect3D"
     assert "PlumeCacheTransform" not in types
+    for dropped in (
+        "LoadMultiViewImageFromFiles",
+        "ImageAug3D",
+        "LoadBEVSegmentation",
+        "ImageNormalize",
+        "GridMask",
+    ):
+        assert dropped not in types, f"{dropped} phải bị bỏ"
 
 
 def test_identical_arms_fail_the_invariant():

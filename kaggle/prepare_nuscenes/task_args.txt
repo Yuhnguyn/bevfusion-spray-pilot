@@ -1,0 +1,2 @@
+--out=/kaggle/working/nuscenes_prepared
+--steps=1,2
