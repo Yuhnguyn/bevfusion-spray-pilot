@@ -11,6 +11,7 @@ Kaggle; (b) hard-code hyperparameter thay vì đọc ``spray.ab_config.TRAIN_SPE
 """
 
 import json
+import os
 import pathlib
 import py_compile
 import re
@@ -427,53 +428,71 @@ def test_infos_from_prepare_have_absolute_paths_to_the_prepare_kernel():
     assert "323/323" in body, "docstring phải ghi con số đo được"
 
 
-def test_dataset_root_keeps_a_trailing_separator():
+def test_dataset_root_keeps_a_trailing_separator(tmp_path):
     """``dataset_root`` phải có "/" cuối — YAML vendor nối **chuỗi**, không join.
 
     ``configs/nuscenes/default.yaml:85``:
         info_path: ${dataset_root + "nuscenes_dbinfos_train.pkl"}
 
-    Nên ``dataset_root="/x/nuscenes_prepared"`` cho ra
-    ``/x/nuscenes_preparednuscenes_dbinfos_train.pkl``. Kernel v4 nổ đúng kiểu đó
-    (nhưng ở dạng tương đối, do namespace chưa được đặt — xem test bên dưới).
+    Thiếu "/" thì ra ``/x/nuscenes_preparednuscenes_dbinfos_train.pkl``.
 
-    ``DataBaseSampler`` thì dùng ``os.path.join(self.dataset_root, info["path"])``
-    (``dbsampler.py:258``) nên nó chịu được cả hai; YAML mới là chỗ cần "/".
+    Kiểm bằng cách CHẠY hàm với đường dẫn không có "/", rồi đọc giá trị ra.
+    Bản trước của test này đếm chuỗi ``endswith(os.sep)`` trong source — nó vỡ
+    ngay khi gộp hai phép gán thành một biến ``rooted``, mà hành vi vẫn đúng.
+    Đo hành vi, không đo văn bản.
     """
-    text = MAIN.read_text()
-    start = text.index("def build_dataset_config")
-    body = text[start:text.index(chr(10) + "def ", start + 10)]
-    assert "endswith(os.sep)" in body, (
-        "dataset_root phải được thêm '/' nếu thiếu (YAML nối chuỗi)"
+    module = _load_main_module()
+
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    ann = tmp_path / "infos.pkl"
+    ann.write_bytes(b"x")
+
+    args = type("Args", (), {})()
+    args.data_root = str(prepared).rstrip(os.sep)  # cố tình không có "/"
+    args.ann_file = str(ann)
+
+    cfg = {"point_cloud_range": [-54, -54, -5, 54, 54, 3],
+           "data": {"train": {"dataset": {"type": "NuScenesDataset"}}}}
+
+    dataset_cfg, pipeline = module.build_dataset_config(cfg, "A", args, str(ann))
+
+    assert dataset_cfg["dataset_root"].endswith(os.sep), (
+        f"dataset_root thiếu '/' cuối: {dataset_cfg['dataset_root']!r}"
     )
-    assert body.count("endswith(os.sep)") >= 2, (
-        "cả namespace lẫn dataset_cfg đều cần '/' cuối"
-    )
+    db = next(s for s in pipeline if s.get("type") == "ObjectPaste")["db_sampler"]
+    assert db["dataset_root"].endswith(os.sep), db["dataset_root"]
+    assert db["info_path"].endswith(os.sep + "nuscenes_dbinfos_train.pkl"), db["info_path"]
 
 
-def test_namespace_is_built_from_a_deep_copy_of_cfg():
-    """``${dataset_root}`` resolve phải lấy từ cfg **đã sửa**, không phải bản gốc.
+def test_build_dataset_config_does_not_mutate_the_incoming_cfg(tmp_path):
+    """Hàm không được sửa ``cfg`` dùng chung — mỗi arm build từ cùng một cfg.
 
-    ``scripts/sspp_infer.py:237`` dùng ``_resolve(merged, _wrap(merged))`` — namespace
-    chính là cây config, sau khi đã gán giá trị. Bản đầu của tôi tạo
-    ``namespace = dict(cfg)`` riêng (shallow copy) rồi gán ``namespace["dataset_root"]``,
-    nhưng vì resolve đọc từ chính ``namespace`` nên tưởng là được — sai ở chỗ
-    ``cfg`` gốc vẫn có ``dataset_root: data/nuscenes/`` và đường dẫn con được
-    resolve từ đâu đó khác. Đã nổ thật trên kernel v4:
-
-        FileNotFoundError: ObjectPaste: DataBaseSampler:
-        'data/nuscenes/nuscenes_dbinfos_train.pkl'
-
-    Khoá lại: phải deepcopy trước khi gán, để không mutate ``cfg`` dùng chung.
+    Nếu mutate, lần build arm B sau arm A sẽ thấy ``dataset_root`` đã bị đổi
+    và hai arm lệch nhau ở chỗ không liên quan tới plume.
     """
-    text = MAIN.read_text()
-    start = text.index("def build_dataset_config")
-    body = text[start:text.index(chr(10) + "def ", start + 10)]
-    assert "copy.deepcopy(cfg)" in body, (
-        "namespace phải là copy.deepcopy(cfg) — shallow copy làm hỏng cfg gốc "
-        "và các lần build arm khác"
-    )
-    assert "namespace[" in body and "dataset_root" in body
+    import json
+
+    module = _load_main_module()
+
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    ann = tmp_path / "infos.pkl"
+    ann.write_bytes(b"x")
+
+    args = type("Args", (), {})()
+    args.data_root = str(prepared)
+    args.ann_file = str(ann)
+
+    cfg = {"point_cloud_range": [-54, -54, -5, 54, 54, 3],
+           "data": {"train": {"dataset": {"type": "NuScenesDataset"}}}}
+    before = json.dumps(cfg, sort_keys=True, default=str)
+
+    module.build_dataset_config(cfg, "A", args, str(ann))
+
+    after = json.dumps(cfg, sort_keys=True, default=str)
+    assert before == after, "build_dataset_config đã mutate cfg đầu vào"
+
 
 
 # --- train kernel phai dung config mini_lidar, khong phai model0 ---------
@@ -561,3 +580,68 @@ def test_mini_lidar_keeps_model_and_optimizer_of_model0():
     assert a["voxel_size"] == b["voxel_size"]
     assert a["model"]["encoders"]["camera"] is None
     assert b["model"]["encoders"]["camera"] is None
+
+
+# --- build_dataset_config: phai GHI DE gia tri da resolve, khong chi namespace
+def _load_main_module():
+    """Nạp ``main.py`` với đồ giả cho mmcv/mmdet3d (máy này không có)."""
+    import sys
+    import types
+
+    for name in ("mmcv", "mmdet3d", "mmdet3d.datasets", "torch"):
+        if name not in sys.modules:
+            sys.modules[name] = types.ModuleType(name)
+
+    import importlib.util as _ilu
+
+    spec = _ilu.spec_from_file_location("train_nuscenes_main_under_test", MAIN)
+    module = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_build_dataset_config_overrides_the_resolved_dbinfos_path(tmp_path):
+    """``info_path`` đã resolve sẵn thành literal ⇒ phải GHI ĐÈ, không resolve lại.
+
+    Đo được (2026-11-30) bằng cách gọi thẳng ``build_cfg("B")``:
+
+        ObjectPaste.db_sampler.dataset_root = 'data/nuscenes/'
+        ObjectPaste.db_sampler.info_path    = 'data/nuscenes/nuscenes_dbinfos_train.pkl'
+        '${' in info_path                   = False
+
+    ``load_base_pipeline()`` gọi ``scripts.sspp_infer.load_config`` nên mọi
+    ``${...}`` đã chạy với mặc định của vendor **trước** khi hàm này thấy
+    pipeline. Vì thế đặt ``namespace`` rồi ``_resolve`` là no-op.
+
+    Kernel v6 nổ đúng vì lý do đó:
+
+        FileNotFoundError: ObjectPaste: DataBaseSampler:
+        'data/nuscenes/nuscenes_dbinfos_train.pkl'
+
+    Test này chạy hàm thật với cfg tối thiểu, không suy luận từ văn bản.
+    """
+    module = _load_main_module()
+
+    prepared = tmp_path / "prepared"
+    prepared.mkdir()
+    ann = tmp_path / "infos.pkl"
+    ann.write_bytes(b"x")
+
+    args = type("Args", (), {})()
+    args.data_root = str(prepared)
+    args.ann_file = str(ann)
+
+    cfg = {"point_cloud_range": [-54, -54, -5, 54, 54, 3],
+           "data": {"train": {"dataset": {"type": "NuScenesDataset"}}}}
+
+    _dataset_cfg, pipeline = module.build_dataset_config(cfg, "A", args, str(ann))
+
+    roots = [s for s in pipeline if s.get("type") == "ObjectPaste"]
+    assert roots, "pipeline phải có ObjectPaste (arm A vẫn giữ, stop_epoch=15)"
+    db = roots[0]["db_sampler"]
+    expected_root = str(prepared) + os.sep
+    assert db["dataset_root"] == expected_root, db["dataset_root"]
+    assert db["info_path"] == expected_root + "nuscenes_dbinfos_train.pkl", db["info_path"]
+    assert not db["info_path"].startswith("data/nuscenes"), (
+        "info_path còn trỏ mặc định vendor — ObjectPaste sẽ FileNotFoundError"
+    )

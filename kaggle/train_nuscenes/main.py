@@ -643,56 +643,62 @@ def pipeline_types(pipeline):
 
 
 def build_dataset_config(cfg, arm, args, cache):
-    """``data.train.dataset`` của config vendor, pipeline = đúng arm này.
+    """``data.train.dataset`` của config, pipeline = đúng arm này.
 
-    ``spray.ab_config.build_cfg`` trả pipeline **nguyên văn YAML**, còn 24
-    ``${...}`` chưa resolve (``${load_dim}``, ``${object_classes}``,
-    ``${dataset_root + "nuscenes_dbinfos_train.pkl"}``…). Nhét thẳng vào
-    dataloader là ``Compose`` nhận chuỗi ``"${load_dim}"`` rồi nổ trong
-    ``LoadPointsFromFile``. Vì thế resolve bằng đúng hàm của
-    ``scripts/sspp_infer.py`` (hàm đã chạy thật ở cổng C), với namespace là
-    config vendor đã merge **và** ``dataset_root`` đã trỏ vào mount thật — nếu
-    không ``ObjectPaste`` sẽ tìm ``dbinfos`` ở đường dẫn tương đối ``data/``.
+    Điều quan trọng đã đo: ``build_cfg(arm)`` trả pipeline **đã resolve hết**
+    ``${...}``, không phải nguyên văn YAML. ``load_base_pipeline()`` gọi
+    ``scripts.sspp_infer.load_config`` (dòng 51) nên mọi interpolation đã chạy
+    với ``dataset_root`` mặc định của vendor:
 
-    ``build_cfg`` vẫn là nguồn duy nhất quyết định *bước nào* và *chèn ở đâu*:
-    test 09 khoá bất biến "khác đúng một bước", hàm này chỉ điền giá trị.
+        ObjectPaste.db_sampler.dataset_root = 'data/nuscenes/'
+        ObjectPaste.db_sampler.info_path    = 'data/nuscenes/nuscenes_dbinfos_train.pkl'
+        '${' in info_path                   = False
 
-    Hai đường dẫn khác nhau, không được lẫn:
+    Vì thế ``_resolve`` lần nữa là **no-op**, và mọi cách đặt ``namespace`` đều
+    vô hiệu — đã nổ thật trên kernel v4 và v6 (cùng một lỗi, vì bản vá v4 chỉ
+    đổi namespace chứ không ghi đè giá trị đã resolve):
 
-    - ``dataset_root`` (namespace ``${dataset_root}``) ⇒ nơi ``ObjectPaste``
-      tìm ``nuscenes_dbinfos_train.pkl``. Đây là **thư mục prepared** — nơi
-      kernel prepare ghi ra ``infos`` + ``dbinfos`` + ``plume_cache``.
-    - ``lidar_path`` trong mỗi info ⇒ ``samples/LIDAR_TOP/...``, đường dẫn
-      **tương đối** do converter cắt tiền tố cwd
-      (``nuscenes_converter.py:147``). ``NuScenesDataset.get_data_info`` copy
-      thẳng nó, **không** join ``dataset_root`` (``nuscenes_dataset.py:214``),
-      nên ``LoadPointsFromFile`` sẽ mở đúng chuỗi đó ⇒ phải tuyệt đối hoá về
-      nuScenes gốc, nếu không ``mmcv.check_file_exist`` nổ.
+        FileNotFoundError: ObjectPaste: DataBaseSampler:
+        'data/nuscenes/nuscenes_dbinfos_train.pkl'
+
+    Cách đúng: **ghi đè trực tiếp** những khoá đã thành literal. Những gì còn
+    ``${`` thì resolve nốt (dự phòng khi leaf sau này khai lại bằng tham chiếu),
+    nhưng không dựa vào nó.
+
+    Vẫn giữ ``_resolve`` để xử lý trường hợp còn sót — rẻ và vô hại khi không
+    còn gì để làm.
     """
     from scripts.sspp_infer import _resolve, _wrap
     from spray.ab_config import build_cfg
 
     arm_cfg = build_cfg(arm, cache_path=str(cache))
     root = str(args.data_root)
-    # `${dataset_root}` phải trỏ **prepared dir** (nơi có dbinfos). Đặt vào
-    # chính cây cfg rồi mới lấy làm namespace — giống `_resolve(merged,
-    # _wrap(merged))` ở scripts/sspp_infer.py:237, cách đã chạy thật ở cổng C.
-    # Bản trước của hàm này tạo `namespace = dict(cfg)` riêng: `cfg["dataset_root"]`
-    # vẫn là mặc định `data/nuscenes/` của vendor, nên `${dataset_root + ...}`
-    # resolve ra `data/nuscenes/nuscenes_dbinfos_train.pkl` — tương đối, không tồn
-    # tại. Đã nổ thật trên kernel v4:
-    #   FileNotFoundError: ObjectPaste: DataBaseSampler: 'data/nuscenes/
-    #   nuscenes_dbinfos_train.pkl'
+    # YAML vendor nối CHUỖI (`${dataset_root + "nuscenes_dbinfos_train.pkl"}`,
+    # configs/nuscenes/default.yaml:85), không dùng os.path.join ⇒ cần "/" cuối.
+    rooted = root if root.endswith(os.sep) else root + os.sep
+
     namespace = copy.deepcopy(cfg)
-    namespace["dataset_root"] = root if root.endswith(os.sep) else root + os.sep
+    namespace["dataset_root"] = rooted
     pipeline = _resolve(arm_cfg["train_pipeline"], _wrap(namespace))
+
+    # Ghi đè các khoá đã resolve sẵn thành literal — đây là bản vá thật.
+    patched = 0
+    for step in pipeline:
+        if step.get("type") != "ObjectPaste":
+            continue
+        db = step.get("db_sampler") or {}
+        if "dataset_root" in db:
+            db["dataset_root"] = rooted
+            patched += 1
+        if "info_path" in db:
+            db["info_path"] = rooted + "nuscenes_dbinfos_train.pkl"
+            patched += 1
+    if patched:
+        log("AB_DBSAMPLER patched=%d dataset_root=%s" % (patched, rooted))
 
     dataset_cfg = copy.deepcopy(cfg["data"]["train"]["dataset"])
     dataset_cfg["ann_file"] = str(args.ann_file)
-    # Phải có "/" cuối: YAML vendor nối chuỗi `${dataset_root + "nuscenes_dbinfos_train.pkl"}`
-    # (``configs/nuscenes/default.yaml:85``), không dùng os.path.join. Thiếu "/"
-    # thì ra ``<dir>nuscenes_dbinfos_train.pkl`` — đã nổ thật trên kernel v4.
-    dataset_cfg["dataset_root"] = root if root.endswith(os.sep) else root + os.sep
+    dataset_cfg["dataset_root"] = rooted
     dataset_cfg["pipeline"] = pipeline
     dataset_cfg["test_mode"] = False
     return dataset_cfg, pipeline
