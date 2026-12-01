@@ -136,6 +136,48 @@ def test_object_paste_is_kept_with_its_stop_epoch(cfg):
     assert paste["db_sampler"]["info_path"].endswith("nuscenes_dbinfos_train.pkl")
 
 
+def test_collect3d_never_puts_a_string_into_meta_keys(cfg):
+    """``meta_keys`` phải toàn số; ``location`` là chuỗi nên thuộc ``meta_lis_keys``.
+
+    ``Collect3D.__call__`` (``mit/bevfusion/mmdet3d/datasets/pipelines/
+    formating.py:188-194``) gọi ``to_tensor(np.array(results[key]))`` cho **mọi**
+    key trong ``meta_keys``. ``location`` là ``np.array("singapore-onenorth")``,
+    dtype ``<U18`` ⇒ nổ ngay batch đầu:
+
+        TypeError: can't convert np.ndarray of type numpy.str_. The only
+        supported types are: float64, float32, float16, complex64, complex128,
+        int64, int32, int16, int8, uint8, and bool.
+
+    Đây đúng lỗi kernel v12 (2026-12-01), sau khi ``ObjectPaste`` đã qua.
+    ``meta_lis_keys`` thì đi qua ``DC(metas, cpu_only=True)`` (dòng 201), không
+    qua tensor.
+    """
+    known_strings = {"location", "filename", "token", "box_mode_3d", "box_type_3d"}
+
+    for split, steps in (("train", cfg["train_pipeline"]),
+                         ("test", cfg["test_pipeline"])):
+        for i, step in enumerate(steps):
+            if step.get("type") != "Collect3D":
+                continue
+            meta_keys = set(step.get("meta_keys") or [])
+            overlap = meta_keys & known_strings
+            assert not overlap, (
+                f"{split}_pipeline[{i}] Collect3D.meta_keys chứa key chuỗi {overlap} "
+                f"⇒ to_tensor() sẽ nổ"
+            )
+
+
+def test_location_is_collected_as_a_meta_list_key(cfg):
+    """``location`` phải có mặt ở ``meta_lis_keys`` để còn mang sang eval."""
+    for split, steps in (("train", cfg["train_pipeline"]),
+                         ("test", cfg["test_pipeline"])):
+        collect = [s for s in steps if s.get("type") == "Collect3D"]
+        assert len(collect) == 1, f"{split}: kỳ vọng đúng 1 Collect3D"
+        assert "location" in (collect[0].get("meta_lis_keys") or []), (
+            f"{split}: Collect3D.meta_lis_keys thiếu 'location'"
+        )
+
+
 def test_existing_leaves_still_load():
     """Thêm `mini_lidar` không được làm hỏng `model0` và `pointpillars`."""
     expected = {

@@ -146,6 +146,22 @@ train_pipeline:
       - ego2global
       - lidar_aug_matrix
       - timestamp
+    # `location` KHÔNG được nằm trong `meta_keys`. `Collect3D.__call__`
+    # (`formating.py:188-194`) làm `to_tensor(np.array(results[key]))` cho mọi
+    # key trong `meta_keys`, mà `location` là chuỗi (`"singapore-onenorth"`,
+    # dtype `<U18`) ⇒ nổ ngay batch đầu:
+    #
+    #   TypeError: can't convert np.ndarray of type numpy.str_. The only
+    #   supported types are: float64, float32, ... and bool.
+    #
+    # `meta_lis_keys` thì đi qua `DC(metas, cpu_only=True)` (dòng 201), không
+    # qua tensor, nên chuỗi đặt ở đó mới đúng — vendor cũng để `filename`,
+    # `box_mode_3d`, `token` ở `meta_lis_keys` vì cùng lý do.
+    #
+    # Đo 2026-12-01 (kernel v12): trong 5 key cũ, chỉ `timestamp` (int64) và
+    # `location` (chuỗi) có trong infos; ba key `lidar2ego`/`ego2global`/
+    # `lidar_aug_matrix` không có nên bị bỏ qua ở `if key in results`.
+    meta_lis_keys:
       - location
 
 # Pipeline test cũng phải bỏ ảnh + map: `data.val.pipeline: ${test_pipeline}`
@@ -182,4 +198,7 @@ test_pipeline:
       - lidar2ego
       - ego2global
       - timestamp
+    # Xem ghi chú dài ở `train_pipeline` phía trên: `location` là chuỗi nên
+    # phải ở `meta_lis_keys`, không được ở `meta_keys`.
+    meta_lis_keys:
       - location
