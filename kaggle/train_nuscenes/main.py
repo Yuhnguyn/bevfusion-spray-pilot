@@ -119,6 +119,11 @@ def parse_args(argv):
                         help="phải bằng TRAIN_SPEC['seed']")
     parser.add_argument("--out", default=str(WORK / "arm.pth"))
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--smoke",
+        action="store_true",
+        help="chạy thật 2 iteration (forward+backward+optimizer) rồi thoát",
+    )
     parser.add_argument("--stage", choices=("boot", "train"), default="boot")
     parser.add_argument("--log-every", type=int, default=50)
     parser.add_argument("--workers", type=int, default=4)
@@ -142,6 +147,7 @@ def apply_task_args(args):
         if getattr(extra, name, None) is not None:
             setattr(args, name, getattr(extra, name))
     args.dry_run = args.dry_run or extra.dry_run
+    args.smoke = getattr(args, "smoke", False) or extra.smoke
     return args
 
 
@@ -1019,13 +1025,23 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
     torch.cuda.reset_peak_memory_stats()
     iterator = iter(loader)
     done = 0
+    # ``--smoke``: 2 iteration là đủ để đi hết đường ống mà 10 lượt kernel vừa
+    # rồi không đi hết — dataloader → transform → model forward → loss →
+    # backward → clip → optimizer.step. Lỗi ``np.asarray(BasePoints)`` chỉ lộ ra
+    # ở đây, không lộ ở ``--dry-run`` (chỉ forward, không backward).
+    total_iters = 2 if args.smoke else spec["max_iters"]
+    if args.smoke:
+        log(
+            "AB_SMOKE begin iters=%d arm=%s batch=%d — sẽ thoát, KHÔNG lưu checkpoint"
+            % (total_iters, args.arm, spec["batch_size"])
+        )
     # Đếm độ phủ plume trong lúc train: ``empty > 0`` KHÔNG phải lỗi trên Mini
     # (phần lớn frame là đường trống), nhưng người đọc kết quả phải biết arm B
     # thực sự nhận augmentation trên bao nhiêu phần trăm batch.
     plume_steps = 0
     plume_partial = 0
     plume_points_seen = 0
-    for step in range(spec["max_iters"]):
+    for step in range(total_iters):
         try:
             batch = next(iterator)
         except StopIteration:
@@ -1078,6 +1094,21 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
                 % (args.arm, step + 1, float(loss.item()), min(counts), max(counts),
                    sum(counts), time.perf_counter() - started)
             )
+
+    if args.smoke:
+        log(
+            "AB_SMOKE_OK arm=%s iters=%d peak_gb=%.2f plume_steps=%d "
+            "plume_partial=%d plume_points=%d — toàn bộ đường ống chạy được"
+            % (
+                args.arm,
+                done,
+                torch.cuda.max_memory_allocated() / float(1 << 30),
+                plume_steps,
+                plume_partial,
+                plume_points_seen,
+            )
+        )
+        return 0
 
     out = pathlib.Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

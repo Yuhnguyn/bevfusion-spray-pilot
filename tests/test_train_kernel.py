@@ -817,3 +817,76 @@ def test_preflight_skips_cams_when_pipeline_has_no_image_step():
         # Còn khi pipeline CÓ bước ảnh thì phải bắt
         problems = module.preflight_infos(ann, check_cams=True)
         assert [kind for kind, _ in problems] == ["cams"]
+
+
+# --- --smoke: chay that 2 iteration thay vi mo tiep ----------------------
+def test_smoke_flag_exists_and_runs_two_iterations():
+    """``--smoke`` phải là cờ riêng, chạy 2 iteration, và KHÔNG lưu checkpoint.
+
+    Vì sao cần: ``--dry-run`` chỉ forward một batch, không ``backward``. Lỗi
+    ``np.asarray(BasePoints)`` ở ``plume_cache_transform.py`` lộ ra ngay khi
+    transform chạy trong dataloader thật — nhưng mười lượt kernel vừa rồi đều
+    phải build lại môi trường (mmdet3d 368 s + ops + devkit ≈ 10 phút) rồi chết
+    ở lỗi đầu tiên. Mỗi lượt chỉ thấy một lỗi.
+
+    ``--smoke`` đi hết đường ống — dataloader → transform → forward → loss →
+    backward → clip → optimizer.step — trong 2 iteration, rồi in
+    ``AB_SMOKE_OK`` và thoát. Một lượt thay vì N.
+    """
+    import ast
+
+    tree = ast.parse(MAIN.read_text())
+
+    # 1. cờ tồn tại trong parse_args
+    flags = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            for arg in node.args:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    if arg.value.startswith("--"):
+                        flags.add(arg.value)
+    assert "--smoke" in flags, f"không có cờ --smoke trong {sorted(flags)}"
+
+    # 2. train() dùng total_iters = 2 khi smoke, và có marker
+    train_fn = next(
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "train"
+    )
+    body_names = set()
+    for node in ast.walk(train_fn):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            body_names.add(node.func.id)
+        if isinstance(node, ast.Attribute):
+            body_names.add(node.attr)
+
+    text = ast.get_source_segment(MAIN.read_text(), train_fn)
+    assert "args.smoke" in text, "train() không đọc args.smoke"
+    assert "total_iters = 2 if args.smoke else" in text, (
+        "smoke phải giới hạn 2 iteration"
+    )
+    assert "AB_SMOKE_OK" in text, "thiếu marker AB_SMOKE_OK"
+    assert "AB_SMOKE begin" in text, "thiếu marker bắt đầu"
+
+
+def test_smoke_does_not_write_a_checkpoint():
+    """Smoke thoát TRƯỚC ``torch.save`` — không được ghi đè checkpoint thật."""
+    import ast
+
+    text = MAIN.read_text()
+    tree = ast.parse(text)
+    train_fn = next(
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "train"
+    )
+
+    saves = [n.lineno for n in ast.walk(train_fn)
+             if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Attribute) and n.func.attr == "save"]
+    smoke_exits = [n.lineno for n in ast.walk(train_fn)
+                   if isinstance(n, ast.If)
+                   and "args.smoke" in (ast.get_source_segment(text, n.test) or "")]
+    assert saves, "không thấy torch.save trong train()"
+    assert smoke_exits, "không thấy nhánh if args.smoke"
+    # nhánh smoke phải nằm TRƯỚC torch.save đầu tiên
+    assert min(smoke_exits) < min(saves), (
+        f"if args.smoke (dòng {min(smoke_exits)}) phải trước "
+        f"torch.save (dòng {min(saves)})"
+    )
