@@ -307,6 +307,20 @@ PLUME_PDET_RANGE_EXPONENT=0.22195 CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHON
 
 ## 11. Áp dụng vào generator — `P_det(R) = P_det0 · (R / 25 m)^b` (2026-11-19)
 
+> 🔴 **ĐÍNH CHÍNH 2026-11-28 — `b = +0,222` là số của generator CŨ.** Phép đo ở mục này
+> dùng phân bố bán kính `sigma = 0,72`, trần `4,0 m`, median `0,31 m`. Ticket 02b
+> (`a0be065`) đã đưa generator về paper Fig. 5: `sigma = 0,8`, trần `inf`, median `0.3012`.
+> Đuôi nặng hơn ⇒ `E[n_max]` lớn hơn 17 % ⇒ **`b` đo lại sẽ khác `+0,222`**.
+>
+> Kết luận **không** bị ảnh hưởng: `b ≈ 0,2` nghĩa là gần phẳng, và CI95 `[−0,135; +0,547]`
+> đã chứa 0 ⇒ "không phân biệt được với 0" vẫn đúng. Nhưng đừng trích con số `0,222` như
+> thể nó là số của generator hiện tại. Đo lại: `scripts/measure_pdet_vs_range.py` (script
+> đã gắn cảnh báo ở ba hằng số `GEN_RADIUS_*`).
+>
+> Liên quan: `RaycastConfig.pdet_range_exponent` **default 0.0** (tắt). Số `b` này chỉ là
+> tham số opt-in, không nằm trên đường chạy mặc định.
+
+
 Người cài: subagent kỹ thuật. Code: `spray/raycast.py::RaycastConfig.pdet_range_exponent`
 + `_range_factor()` trong `raycast_frame()`. Đo lại bằng `scripts/measure_pdet_vs_range.py`
 với **`n_max` do chính `load_beam_table()` sinh ra**: `.scratch/tmp/pdet_gen.jsonl`

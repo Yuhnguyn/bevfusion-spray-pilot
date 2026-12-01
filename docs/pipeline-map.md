@@ -91,6 +91,28 @@ Bán kính lấy theo phân bố log chuẩn của paper, trung vị `e^{−1,2}
 
 Các tham số tại [`RADIUS_MU`, `RADIUS_SIGMA`, `RADIUS_MAX_M`, `RADIUS_MEDIAN_M`](../spray/plume_state.py#L78), phép lấy mẫu trong [`PlumeState.spawn`](../spray/plume_state.py#L356). Paper §III-B nguyên văn: *"The parameters of the distribution are µ = −1.2 and σ = 0.8 as an example"* — không đặt trần cho `r_cl`. `RADIUS_MAX_M = inf` nên `min()` trong code là no-op; caller vẫn truyền được số hữu hạn khi cần cắt.
 
+## 3d. Kho cụm — "global vector"
+
+Paper Fig. 2 có hai khối `Append global vector` và `Globally aggregated clusters`. Trong repo cả hai là **một** đối tượng: [`PlumeState._clusters`](../spray/plume_state.py#L293), khai báo trong `__init__` ở [`plume_state.py:291-300`](../spray/plume_state.py#L291).
+
+Kiểu dữ liệu là `dict[(scene_token, object_id)] -> list[SprayCluster]`. Cụm được nhóm theo **cặp (cảnh, vật thể)**, nên một `PlumeState` phục vụ nhiều xe cùng lúc và tách được vệt của xe này khỏi xe kia.
+
+Năm điểm chạm, đúng thứ tự một frame:
+
+| Thao tác | Hàm | Dòng |
+|---|---|---|
+| Ghi vào (kèm reset khi sang cảnh mới) | [`spawn`](../spray/plume_state.py#L356) | `setdefault` 427, `bucket.append` 491, `clear` 392 |
+| Cập nhật `vel`/`pos`/`age` | [`advance`](../spray/plume_state.py#L499) | 520–536 |
+| Xoá theo xác suất | [`prune`](../spray/plume_state.py#L538) | 561–576 |
+| Đọc ra | [`select_alive`](../spray/plume_state.py#L594) | 608–620 |
+| Giữ qua frame | [`PlumeTransform._state`](../spray/plume_transform.py#L81) | `plume_transform.py:113-119` |
+
+**Chỗ repo khác paper — quan trọng khi so kết quả.** Paper ghi *"Append global vector"* theo nghĩa đen: cụm dựng trong hệ thế giới qua `transform_position_from_object_to_world_coordinates` rồi mới đẩy vào vector, nên toạ độ cụm đứng yên ngoài đời. Repo **không có toạ độ thế giới**: `PlumeContext.ego_pose` có trường nhưng không dòng code nào đọc (chỉ test assert `np.eye(4)`). Vì vậy `vel` ở hệ mặt đất còn `pos` ở hệ ego, và `advance` tái neo vị trí mỗi frame bằng `pos += (vel - ego_velocity)*dt` (dòng 534). Cụm đứng yên trên mặt đất sẽ trôi ngược trong hệ ego đúng bằng quãng ego đi được — đo ở 100 km/h, `x` p50 đi từ −6,97 m xuống −12,95 m trong 8 frame.
+
+**Kho chỉ sống trong RAM.** Không có bước ghi ra đĩa; nó là attribute của `PlumeTransform`, mất khi process kết thúc.
+
+**Reset theo cảnh, không theo frame.** `spawn` clear khi `context.scene_token` đổi (dòng 391-396). Không có kiểm tra `frame_index` liên tục — gọi lệch thứ tự hoặc chia cảnh sang nhiều worker thì kho sai mà không có cảnh báo. Ngoài ra `advance`/`prune` chạy **trước** `spawn` trong `inject_plume_stateful`, nên ở frame đầu cảnh mới cụm của cảnh cũ vẫn bị cập nhật thêm một bước rồi mới bị xoá.
+
 ## 5. Trôi cụm: gió, lực cản, vị trí
 
 ### Gió

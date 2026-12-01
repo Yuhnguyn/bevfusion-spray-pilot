@@ -1,0 +1,19 @@
+{
+  "id": "nguynhuy9669/bevfusion-spray-train-nuscenes",
+  "title": "BEVFusion spray train nuscenes A/B",
+  "code_file": "main.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "keywords": [],
+  "dataset_sources": [
+    "nguynhuy9669/bevfusion-spray-pilot-code",
+    "nguynhuy9669/sspp-gate-c-code"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

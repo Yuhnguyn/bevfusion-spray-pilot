@@ -47,6 +47,13 @@ GROUPS = [
         "note": "Δt = 0,1 s; cụm cũ trước, cụm mới sau.",
     },
     {"id": "drift", "title": "Trôi cụm", "color": "#a3752c", "soft": "#f6efe2", "note": ""},
+    {
+        "id": "store",
+        "title": "Kho cụm",
+        "color": "#7a6a9b",
+        "soft": "#f0edf6",
+        "note": "Global vector: dict[(scene_token, object_id)] -> [SprayCluster]. Reset khi sang cảnh mới; chỉ sống trong RAM của PlumeTransform._state.",
+    },
     {"id": "raycast", "title": "Raycast", "color": "#6b5b95", "soft": "#efecf6", "note": ""},
     {"id": "output", "title": "Ghép ra", "color": "#b05c42", "soft": "#f8ece7", "note": ""},
 ]
@@ -278,6 +285,19 @@ NODE_SPECS = [
         "label": "points_out",
         "owner": "plume_transform",
         "description": "Ghép points_out = real_points + detections sau raycast.",
+        "patterns": [],
+        "highlight_all": True,
+    },
+    {
+        "id": "PlumeState._clusters",
+        "group": "store",
+        "file": "spray/plume_state.py",
+        "qualname": None,
+        "start_line": 291,
+        "end_line": 300,
+        "label": "_clusters",
+        "owner": "PlumeState",
+        "description": "Global vector giữ cụm sống qua frame: dict[(scene_token, object_id)] -> [SprayCluster]. ghi ở spawn, cập nhật ở advance, xoá ở prune, đọc ở select_alive. Không ghi ra đĩa.",
         "patterns": [],
         "highlight_all": True,
     },
@@ -651,6 +671,11 @@ def build_edges(nodes: dict[str, dict]) -> list[dict]:
 
     edges.add(("raycast_frame", "merge", "flow"))
     edges.add(("PlumeState.select_alive", "merge", "flow"))
+    edges.add(("PlumeState.spawn", "PlumeState._clusters", "call"))
+    edges.add(("PlumeState.advance", "PlumeState._clusters", "call"))
+    edges.add(("PlumeState.prune", "PlumeState._clusters", "call"))
+    edges.add(("PlumeState._clusters", "PlumeState.select_alive", "call"))
+    edges.add(("PlumeTransform.__call__", "PlumeState._clusters", "retain"))
 
     ordered = sorted(
         edges,
@@ -878,6 +903,7 @@ svg{width:100%;height:auto;display:block;min-height:300px}
 .edge .hit{fill:none;stroke:transparent;stroke-width:15;cursor:pointer}
 .edge.hl .line{stroke-width:2.4}
 .edge[data-kind="flow"] .line{stroke-dasharray:5 4}
+.edge[data-kind="retain"] .line{stroke-dasharray:2 3;stroke-width:1.2;opacity:.75}
 .dim{opacity:.13}
 .footer{display:flex;gap:18px;flex-wrap:wrap;padding:0 24px 26px;color:var(--muted);font-size:11.5px}
 .footer span{max-width:80ch}

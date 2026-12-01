@@ -179,7 +179,7 @@ def test_probability_is_capped_at_one_on_birth_frame():
         assert 0.0 < cluster.probability() <= 1.0
 
 
-def test_marker_prints_one_line_with_six_keys(capsys):
+def test_marker_prints_one_line_with_expected_keys(capsys):
     state = PlumeState()
 
     # Ticket 29f: a frame with no spawn prints assumed=0, so the marker is read
@@ -210,6 +210,7 @@ def test_marker_prints_one_line_with_six_keys(capsys):
     assert set(fields) == {
         "scene",
         "frame",
+        "substeps",
         "spawned",
         "alive",
         "expired",
@@ -217,4 +218,5 @@ def test_marker_prints_one_line_with_six_keys(capsys):
     }
     assert fields["scene"] == TOKEN
     assert fields["frame"] == str(frame_index)
+    assert fields["substeps"] == "1"
     assert fields["assumed"] == "1"

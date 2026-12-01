@@ -1,0 +1,832 @@
+#!/usr/bin/env python3
+"""Kernel Kaggle train **một** arm (A hoặc B) cho nuScenes theo ``TRAIN_SPEC``.
+
+Bootstrap (extract code dataset / clone đúng pin / venv Python 3.8 / CUDA
+toolchain / build ops / verify stack) **không viết lại ở đây**: nó là
+``bootstrap.py`` nằm cạnh file này — bản copy có ghi xuất xứ từ
+``kaggle/e2e/main.py`` của dataset ``sspp-gate-c-code``.
+
+Hai tầng chạy, vì hai thứ khác nhau cần hai môi trường khác nhau:
+
+1. **tầng boot** (python hệ thống của Kaggle, không cần mmcv): đọc
+   ``task_args.txt``, extract code dataset, clone đúng pin, kiểm checkpoint và
+   dữ liệu, rồi dựng venv pin. Mọi thứ "có thật hay không" phải fail ở đây,
+   **trước** 25 phút build.
+2. **tầng train** (chạy lại chính file này bằng ``venv/bin/python``): dựng
+   config arm → model → dataloader, rồi ``--dry-run`` (một batch, in số điểm)
+   hoặc vòng train thật.
+
+Marker để grep trong log:
+
+* ``AB_INFO arm=<A|B> steps=<n> batch=<n> lr=<x> plume_cache=<path|none> n_tokens=<k>``
+* ``AB_STEP ... n_points_min=<n> n_points_max=<n>`` mỗi ``--log-every`` bước
+* ``AB_TRAIN_OK arm=<X> steps=<n> ckpt=<path> size=<bytes>``
+* ``DRY_RUN_OK ...`` / ``DRY_RUN_SYNTHETIC ...``
+* ``MISSING_DATA <tên> <đường dẫn>`` cho từng thứ thiếu, rồi ``SystemExit(2)``
+* ``CODE_STALE <chi tiết>`` khi code dataset là bản cũ, thiếu ``spray.ab_config``
+* ``AB_CACHE ... empty=<e>``; ``e > 0`` ⇒ ``SystemExit(3)`` (plume rỗng tức là
+  arm B trùng arm A, chạy tiếp chỉ tốn GPU)
+
+Đây là kernel **một arm**: phép so sánh A/B là so hai lần push (cùng seed, cùng
+ngân sách — ``TRAIN_SPEC``). Bằng chứng "plume vào được model" nằm ngay trong
+lần chạy này: mỗi token của batch phải có cache **không rỗng**, và số điểm của
+batch được in ở mỗi mốc log để đối chiếu với lần push của arm kia.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import pathlib
+import pickle
+import subprocess
+import sys
+import time
+import traceback
+
+KERNEL_DIR = pathlib.Path(__file__).resolve().parent
+TASK_ARGS = KERNEL_DIR / "task_args.txt"
+BOOTSTRAP_PATH = KERNEL_DIR / "bootstrap.py"
+
+WORK = pathlib.Path("/kaggle/working")
+REPO = WORK / "repo"
+
+# [ĐO] 2026-11-19 trên data/lidar-only-det.pth (baseline LiDAR-only đã publish).
+# Bản fusion là 163.715.701 byte; load nhầm bản đó với strict=False thì model
+# nửa khởi tạo mà không báo gì.
+CHECKPOINT_BYTES = 33362653
+CHECKPOINT_NAMES = (
+    "checkpoints/lidar-only-det.pth",
+    "data/lidar-only-det.pth",
+    "lidar-only-det.pth",
+)
+
+# Schedule/optimizer là của ``spray.ab_config.TRAIN_SPEC``; chỉ những khoá này
+# được kernel tiêu thụ. Khoá lạ ⇒ lần đổi spec không tới được vòng train.
+CONSUMED_SPEC_KEYS = (
+    "seed",
+    "max_iters",
+    "eval_every",
+    "optimizer",
+    "lr",
+    "weight_decay",
+    "grad_clip",
+    "warmup_iters",
+    "batch_size",
+)
+
+
+def log(*parts):
+    print(*parts, flush=True)
+
+
+# --------------------------------------------------------------------- args
+def read_task_args(path=TASK_ARGS):
+    """Token từ ``task_args.txt``.
+
+    Kaggle khởi động script kernel **không có argv**, và script kernel không
+    đặt được biến môi trường, nên cây source được push là kênh duy nhất.
+    """
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    tokens = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        tokens.extend(token for token in line.split() if token)
+    return tokens
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description="train one A/B arm on Kaggle")
+    parser.add_argument("--arm", choices=("A", "B"), default="B")
+    parser.add_argument("--max-iters", type=int, default=None,
+                        help="phải bằng TRAIN_SPEC['max_iters']")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="phải bằng TRAIN_SPEC['seed']")
+    parser.add_argument("--out", default=str(WORK / "arm.pth"))
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--stage", choices=("boot", "train"), default="boot")
+    parser.add_argument("--log-every", type=int, default=50)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--data-root", default=None)
+    parser.add_argument("--ann-file", default=None)
+    parser.add_argument("--plume-cache", default=None)
+    parser.add_argument("--checkpoint", default=None)
+    return parser.parse_args(argv)
+
+
+def apply_task_args(args):
+    """Đọc ``task_args.txt`` khi Kaggle gọi không kèm argv."""
+    if "--stage" in sys.argv:
+        return args
+    tokens = read_task_args()
+    if not tokens:
+        return args
+    extra = parse_args(tokens)
+    for name in ("arm", "max_iters", "seed", "out", "log_every", "workers",
+                 "data_root", "ann_file", "plume_cache", "checkpoint"):
+        if getattr(extra, name, None) is not None:
+            setattr(args, name, getattr(extra, name))
+    args.dry_run = args.dry_run or extra.dry_run
+    return args
+
+
+# ----------------------------------------------------------------- boot tier
+def load_bootstrap(path=BOOTSTRAP_PATH):
+    spec = importlib.util.spec_from_file_location("train_nuscenes_bootstrap", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit("AB_FAILED bootstrap missing: %s" % path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def patch_bootstrap(bootstrap):
+    """Trỏ bootstrap vào đường dẫn của kernel này (mặc định đã gần đúng)."""
+    bootstrap.REPO = REPO
+    bootstrap.WORK = WORK
+    bootstrap.MIT = REPO / "mit" / "bevfusion"
+    bootstrap.SCRATCH = pathlib.Path("/root/bevfusion_train")
+    bootstrap.VENV = bootstrap.SCRATCH / "env"
+    bootstrap.PY = bootstrap.VENV / "bin" / "python"
+    bootstrap.LOGS = bootstrap.SCRATCH / "logs"
+    return bootstrap
+
+
+def require_code(repo=REPO):
+    """Fail ngay nếu code dataset là bản cũ (bẫy "upload không bump version")."""
+    module = repo / "spray" / "ab_config.py"
+    if not module.is_file():
+        raise SystemExit(
+            "CODE_STALE %s missing — code dataset is an old build; "
+            "re-upload bevfusion-spray-pilot-code" % module
+        )
+    text = module.read_text(encoding="utf-8")
+    for symbol in ("TRAIN_SPEC", "PLUME_STEP", "def build_cfg"):
+        if symbol not in text:
+            raise SystemExit(
+                "CODE_STALE %s lacks %r — code dataset is stale" % (module, symbol)
+            )
+
+
+def resolve_checkpoint(explicit, repo=REPO):
+    """Đường dẫn checkpoint, **đã** kiểm đúng số byte trước khi ai đó load.
+
+    Checkpoint sống trong dataset ``sspp-gate-c-code`` (như cổng C), không phải
+    trong cây repo của dataset ``bevfusion-spray-pilot-code``, nên ngoài ``repo``
+    còn quét ``/kaggle/input`` — hai dataset đều được mount.
+    """
+    candidates = [pathlib.Path(explicit)] if explicit else []
+    candidates += [repo / name for name in CHECKPOINT_NAMES]
+    found = next((path for path in candidates if path.is_file()), None)
+    if found is None:
+        for candidate in sorted(pathlib.Path("/kaggle/input").rglob("lidar-only-det.pth")):
+            found = candidate
+            break
+    if found is None:
+        raise SystemExit(
+            "MISSING_DATA checkpoint %s\n"
+            "one dataset must ship lidar-only-det.pth" % (explicit or repo / CHECKPOINT_NAMES[0])
+        )
+    size = found.stat().st_size
+    if size != CHECKPOINT_BYTES:
+        raise SystemExit(
+            "AB_FAILED checkpoint_size %s size=%d expected=%d\n"
+            "the fusion checkpoint is %d bytes; loading it with strict=False "
+            "leaves the model half-initialised"
+            % (found, size, CHECKPOINT_BYTES, 163715701)
+        )
+    log("AB_CHECKPOINT %s size=%d" % (found, size))
+    return found
+
+
+def data_paths(args, repo=REPO):
+    """``ann_file`` / ``data_root`` / đường dẫn cache, theo config vendor."""
+    from spray.ab_config import DEFAULT_CACHE_PATH  # numpy+yaml, không cần mmcv
+
+    root = pathlib.Path(args.data_root) if args.data_root else repo / "data" / "nuscenes"
+    ann = pathlib.Path(args.ann_file) if args.ann_file else root / "nuscenes_infos_train.pkl"
+    cache = pathlib.Path(args.plume_cache) if args.plume_cache else repo / DEFAULT_CACHE_PATH
+    return root, ann, cache
+
+
+def missing_data(args, root, ann, cache):
+    """Danh sách ``(tên, đường dẫn)`` còn thiếu — in hết, không dừng ở cái đầu.
+
+    Hai asset ngoài ``ann_file``/``data_root`` cũng được kiểm vì chúng chỉ nổ
+    **bên trong** dataloader, đúng kiểu lỗi muộn mà ``--dry-run`` sinh ra để
+    tránh: ``ObjectPaste`` dựng ``DataBaseSampler`` từ ``dbinfos`` ngay lúc
+    build transform, và ``LoadBEVSegmentation`` dựng ``NuScenesMap``.
+
+    ``dbinfos``/``maps`` chỉ bắt buộc khi pipeline vendor có bước tương ứng;
+    config nào bỏ hai bước đó thì không cần.
+    """
+    from spray.ab_config import load_base_pipeline
+
+    missing = []
+    if not pathlib.Path(ann).is_file():
+        missing.append(("ann_file", ann))
+    if not pathlib.Path(root).is_dir():
+        missing.append(("data_root", root))
+    if args.arm == "B" and not pathlib.Path(cache).is_file():
+        missing.append(("plume_cache", cache))
+
+    step_types = {step["type"] for step in load_base_pipeline()}
+    if "ObjectPaste" in step_types:
+        dbinfos = pathlib.Path(root) / "nuscenes_dbinfos_train.pkl"
+        if not dbinfos.is_file():
+            missing.append(("dbinfos", dbinfos))
+    if "LoadBEVSegmentation" in step_types:
+        maps = pathlib.Path(root) / "maps"
+        if not maps.is_dir():
+            missing.append(("maps", maps))
+    return missing
+
+
+def check_plume_cache(args, ann, cache):
+    """``PlumeCache.get`` cho **mọi** token của dataset; đếm token rỗng.
+
+    Token rỗng nghĩa là frame đó không có plume, tức là arm B = arm A trên
+    frame ấy; tổng thể arm B thua arm A một cách âm thầm. Vì thế ``empty > 0``
+    là điều kiện dừng, không phải cảnh báo.
+    """
+    if args.arm != "B":
+        return {"tokens": 0, "in_cache": 0, "empty": 0, "path": "none"}
+    if not pathlib.Path(ann).is_file() or not pathlib.Path(cache).is_file():
+        return {"tokens": 0, "in_cache": 0, "empty": 0, "path": str(cache)}
+
+    sys.path.insert(0, str(REPO))
+    from spray.plume_cache_transform import PlumeCache
+
+    with pathlib.Path(ann).open("rb") as handle:
+        payload = pickle.load(handle)
+    infos = payload["infos"] if isinstance(payload, dict) else payload
+    tokens = [str(info["token"]) for info in infos]
+
+    table = PlumeCache(cache)
+    empty, in_cache = 0, 0
+    for token in tokens:
+        try:
+            points = table.get(token)  # noqa: F841 — get() raise là điều đang kiểm
+        except KeyError:
+            empty += 1
+            continue
+        in_cache += 1
+        if points.size == 0:
+            empty += 1
+    report = {"tokens": len(tokens), "in_cache": in_cache, "empty": empty,
+              "path": str(cache)}
+    log("AB_CACHE path=%s tokens=%d in_cache=%d empty=%d"
+        % (report["path"], report["tokens"], report["in_cache"], report["empty"]))
+    return report
+
+
+def spec_and_report(args):
+    """In ``AB_INFO`` và ép CLI khớp ``TRAIN_SPEC`` (không hard-code lại số)."""
+    from spray.ab_config import TRAIN_SPEC
+
+    unknown = sorted(set(TRAIN_SPEC) - set(CONSUMED_SPEC_KEYS))
+    if unknown:
+        raise SystemExit(
+            "AB_FAILED spec_keys %s — kernel does not consume them; update "
+            "CONSUMED_SPEC_KEYS when TRAIN_SPEC grows" % unknown
+        )
+    if args.max_iters is not None and args.max_iters != TRAIN_SPEC["max_iters"]:
+        raise SystemExit(
+            "AB_FAILED spec_drift max_iters cli=%d spec=%d"
+            % (args.max_iters, TRAIN_SPEC["max_iters"])
+        )
+    if args.seed is not None and args.seed != TRAIN_SPEC["seed"]:
+        raise SystemExit(
+            "AB_FAILED spec_drift seed cli=%d spec=%d"
+            % (args.seed, TRAIN_SPEC["seed"])
+        )
+    return TRAIN_SPEC
+
+
+def install_train_extras(bootstrap):
+    """Hai thứ chuỗi của cổng C không cần nhưng train cần — đã trả giá rồi.
+
+    1. ``nuscenes-devkit``: ``mmdet3d.datasets.nuscenes_dataset`` import
+       ``nuscenes.utils.data_classes`` ở top-level, nên thiếu nó thì
+       ``import mmdet3d.datasets`` nổ ngay.
+    2. ``numba.errors``: ``da93b27`` gọi ``from numba.errors import ...`` còn
+       numba 0.58.1 đã chuyển sang ``numba.core.errors``. Sửa vendor tree là
+       phá pin, nên viết shim một dòng vào site-packages của venv.
+
+    numpy/opencv giữ pin: devkit khai báo numpy lỏng, để resolver nâng cấp sẽ
+    phá cặp torch 1.10 / numba 0.58.1.
+    """
+    for version in ("1.1.11", "1.1.10"):
+        rc, _ = bootstrap.pip_into_env(
+            "nuscenes-devkit==%s" % version,
+            "numpy==1.22.4",
+            "opencv-python==4.8.1.78",
+        )
+        if rc != 0:
+            log("AB_DEVKIT install_failed version=%s" % version)
+            continue
+        probe = bootstrap.capture(
+            [str(bootstrap.PY), "-c",
+             "from nuscenes.utils import splits;"
+             "from nuscenes.nuscenes import NuScenes;"
+             "print('DEVKIT_OK val=%d' % len(splits.val))"]
+        )
+        log(probe[-2000:])
+        if "DEVKIT_OK val=150" not in probe:
+            log("AB_DEVKIT verify_failed version=%s" % version)
+            continue
+        log("AB_DEVKIT_OK version=%s" % version)
+        break
+    else:
+        raise SystemExit("AB_FAILED devkit — nuscenes-devkit did not install/verify")
+
+    shim = bootstrap.VENV / "lib" / "python3.8" / "site-packages" / "numba" / "errors.py"
+    if not shim.parent.is_dir():
+        raise SystemExit("AB_FAILED numba_shim — %s missing" % shim.parent)
+    shim.write_text(
+        '"""Shim: numba moved these to numba.core.errors (numba >= 0.49)."""\n'
+        "from numba.core.errors import *  # noqa: F401,F403\n",
+        encoding="utf-8",
+    )
+    probe = bootstrap.capture(
+        [str(bootstrap.PY), "-c",
+         "import numba.errors, mmdet3d.datasets;"
+         "print('NUMBA_SHIM_OK', numba.__version__)"]
+    )
+    log(probe[-2000:])
+    if "NUMBA_SHIM_OK" not in probe:
+        raise SystemExit("AB_FAILED numba_shim\n%s" % probe[-2000:])
+
+
+def boot(args):
+    started = time.time()
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    bootstrap = patch_bootstrap(load_bootstrap())
+    log("AB_BOOT stage=boot repo=%s scratch=%s" % (REPO, bootstrap.SCRATCH))
+
+    bootstrap.extract_code()
+    require_code()
+    # Cấu hình vendor tham chiếu ``mit/bevfusion/...`` bằng đường dẫn tương đối,
+    # nên ``spray.ab_config.load_base_pipeline`` chỉ đúng khi cwd là REPO.
+    os.chdir(str(REPO))
+    bootstrap.clone_pin()
+    checkpoint = resolve_checkpoint(args.checkpoint)
+
+    root, ann, cache = data_paths(args)
+    spec = spec_and_report(args)
+    missing = missing_data(args, root, ann, cache)
+    for name, path in missing:
+        log("MISSING_DATA %s %s" % (name, path))
+    if missing and not args.dry_run:
+        raise SystemExit(2)
+
+    report = check_plume_cache(args, ann, cache)
+    log(
+        "AB_INFO arm=%s steps=%d batch=%d lr=%g plume_cache=%s n_tokens=%d"
+        % (
+            args.arm,
+            spec["max_iters"],
+            spec["batch_size"],
+            spec["lr"],
+            report["path"] if args.arm == "B" else "none",
+            report["tokens"],
+        )
+    )
+    log(
+        "AB_SPEC seed=%d optimizer=%s weight_decay=%g grad_clip=%g warmup=%d "
+        "eval=deferred reason=no_val_loader"
+        % (
+            spec["seed"],
+            spec["optimizer"],
+            spec["weight_decay"],
+            spec["grad_clip"],
+            spec["warmup_iters"],
+        )
+    )
+    if not args.dry_run and report["empty"] > 0:
+        raise SystemExit(3)
+
+    bootstrap.install_env()
+    toolchain = bootstrap.choose_toolchain()
+    ops_ok, ops_report = bootstrap.build_ops(toolchain)
+    log("build report:", json.dumps(ops_report))
+    if not ops_ok:
+        raise SystemExit("AB_FAILED ops build")
+    stack_ok, probe = bootstrap.verify_stack()
+    if not stack_ok:
+        raise SystemExit("AB_FAILED stack %s" % probe[-2000:])
+    install_train_extras(bootstrap)
+
+    argv = [
+        str(bootstrap.PY),
+        str(pathlib.Path(__file__).resolve()),
+        "--stage", "train",
+        "--arm", args.arm,
+        "--out", args.out,
+        "--log-every", str(args.log_every),
+        "--workers", str(args.workers),
+        "--checkpoint", str(checkpoint),
+        "--data-root", str(root),
+        "--ann-file", str(ann),
+    ]
+    if args.dry_run:
+        argv.append("--dry-run")
+    if args.arm == "B":
+        argv += ["--plume-cache", str(cache)]
+
+    log("AB_BOOT re-exec in pinned venv (elapsed_s=%.0f)" % (time.time() - started))
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(REPO)
+    rc = subprocess.call(argv, cwd=str(REPO), env=env)
+    if rc != 0:
+        raise SystemExit("AB_FAILED train_stage rc=%d" % rc)
+    return 0
+
+
+# ---------------------------------------------------------------- train tier
+def load_config(config_name="model0"):
+    """Chuỗi config vendor, resolve ``${...}`` như ``scripts/sspp_infer.py``.
+
+    Dùng lại resolver đã chạy thật ở cổng C thay vì viết lại: file trong
+    ``configs/`` là fragment, ``mmcv.Config.fromfile`` đọc lẻ sẽ sai.
+    ``model0`` là chain của checkpoint LiDAR-only (``voxelnet_0p075.yaml``).
+    """
+    import copy
+
+    from mmcv import ConfigDict
+    from scripts.sspp_infer import load_config as resolve
+
+    cfg, chain = resolve(config_name)
+
+    def to_config_dict(node):
+        if isinstance(node, dict):
+            return ConfigDict((key, to_config_dict(value)) for key, value in node.items())
+        if isinstance(node, list):
+            return [to_config_dict(value) for value in node]
+        return node
+
+    return to_config_dict(copy.deepcopy(cfg)), chain
+
+
+def build_arm_model(cfg, checkpoint, device):
+    """Model của chain checkpoint, load đủ tham số (không chấp nhận nửa vời)."""
+    import torch
+    from mmdet3d.models import build_model
+
+    model = build_model(cfg["model"])
+    ckpt = torch.load(str(checkpoint), map_location="cpu")
+    state = ckpt.get("state_dict", ckpt.get("model", ckpt))
+    if all(key.startswith("module.") for key in state):
+        state = {key[len("module."):]: value for key, value in state.items()}
+
+    result = model.load_state_dict(state, strict=False)
+
+    def parameter_like(key):
+        return not (key.startswith("_") or key.endswith("num_batches_tracked"))
+
+    missing = sorted(key for key in result.missing_keys if parameter_like(key))
+    unexpected = sorted(key for key in result.unexpected_keys if parameter_like(key))
+    log("AB_MODEL params=%d missing=%d unexpected=%d"
+        % (sum(1 for _ in model.parameters()), len(missing), len(unexpected)))
+    if missing or unexpected:
+        raise SystemExit(
+            "AB_FAILED checkpoint_mismatch missing=%s unexpected=%s"
+            % (missing[:8], unexpected[:8])
+        )
+    model.to(device)
+    return model
+
+
+def pipeline_types(pipeline):
+    return [step["type"] for step in pipeline]
+
+
+def build_dataset_config(cfg, arm, args, cache):
+    """``data.train.dataset`` của config vendor, pipeline = đúng arm này.
+
+    ``spray.ab_config.build_cfg`` trả pipeline **nguyên văn YAML**, còn 24
+    ``${...}`` chưa resolve (``${load_dim}``, ``${object_classes}``,
+    ``${dataset_root + "nuscenes_dbinfos_train.pkl"}``…). Nhét thẳng vào
+    dataloader là ``Compose`` nhận chuỗi ``"${load_dim}"`` rồi nổ trong
+    ``LoadPointsFromFile``. Vì thế resolve bằng đúng hàm của
+    ``scripts/sspp_infer.py`` (hàm đã chạy thật ở cổng C), với namespace là
+    config vendor đã merge **và** ``dataset_root`` đã trỏ vào mount thật — nếu
+    không ``ObjectPaste`` sẽ tìm ``dbinfos`` ở đường dẫn tương đối ``data/``.
+
+    ``build_cfg`` vẫn là nguồn duy nhất quyết định *bước nào* và *chèn ở đâu*:
+    test 09 khoá bất biến "khác đúng một bước", hàm này chỉ điền giá trị.
+    """
+    from scripts.sspp_infer import _resolve, _wrap
+    from spray.ab_config import build_cfg
+
+    arm_cfg = build_cfg(arm, cache_path=str(cache))
+    namespace = dict(cfg)
+    root = str(args.data_root)
+    namespace["dataset_root"] = root if root.endswith(os.sep) else root + os.sep
+    pipeline = _resolve(arm_cfg["train_pipeline"], _wrap(namespace))
+
+    dataset_cfg = dict(cfg["data"]["train"]["dataset"])
+    dataset_cfg["ann_file"] = str(args.ann_file)
+    dataset_cfg["dataset_root"] = root
+    dataset_cfg["pipeline"] = pipeline
+    dataset_cfg["test_mode"] = False
+    return dataset_cfg, pipeline
+
+
+def tokens_in_batch(metas):
+    """Token của từng mẫu. ``metas`` là DataContainer (list dict) sau collate."""
+    data = getattr(metas, "data", metas)
+    flat = []
+    for entry in data:
+        flat.extend(entry if isinstance(entry, list) else [entry])
+    return [str(item["token"]) for item in flat if isinstance(item, dict) and "token" in item]
+
+
+def _unwrap(value):
+    """Bóc ``mmcv.DataContainer`` (collate bọc list tensor vào ``.data``)."""
+    return getattr(value, "data", value)
+
+
+def point_counts(points):
+    """Số điểm từng mẫu, chịu được DataContainer / list tensor / tensor stack."""
+    import torch
+
+    points = _unwrap(points)
+    if isinstance(points, torch.Tensor):
+        return [int(points.shape[-2])]
+    counts = []
+    for item in points:
+        tensor = _unwrap(getattr(item, "tensor", item))
+        counts.append(int(tensor.shape[-2]))
+    return counts
+
+
+def synthetic_batch(spec_cfg, device, n_points=40000):
+    """Batch tổng hợp đúng shape khi chưa có dữ liệu nuScenes."""
+    import torch
+
+    pcr = spec_cfg["point_cloud_range"]
+    points = torch.rand(n_points, 5, device=device, dtype=torch.float32)
+    points[:, 0] = points[:, 0] * (pcr[3] - pcr[0]) + pcr[0]
+    points[:, 1] = points[:, 1] * (pcr[4] - pcr[1]) + pcr[1]
+    points[:, 2] = points[:, 2] * (pcr[5] - pcr[2]) + pcr[2]
+    points[:, 3] = 0.5
+    points[:, 4] = 0.0
+    return points
+
+
+def dry_run(args, cfg, model, dataset, cache):
+    """Một batch → số điểm vào model. Có dữ liệu thì thật, không thì tổng hợp."""
+    import torch
+    from mmdet3d.core.bbox import LiDARInstance3DBoxes
+
+    device = torch.device("cuda")
+    model.eval()
+    if dataset is not None:
+        batch = next(iter(build_loader(dataset, args, shuffle=False)))
+        points = _unwrap(batch["points"])
+        tokens = tokens_in_batch(batch.get("metas"))
+        counts = point_counts(points)
+        injected = [int(cache.get(token).shape[0]) for token in tokens] if cache else []
+        marker = "DRY_RUN_OK"
+        source = "dataset"
+    else:
+        synthetic = synthetic_batch(cfg, device)
+        points = [synthetic]
+        tokens, injected = [], []
+        counts = [int(synthetic.shape[0])]
+        marker = "DRY_RUN_SYNTHETIC"
+        source = "synthetic"
+
+    import mmdet3d.datasets  # noqa: F401 - nạp registry PIPELINES
+    import spray.plume_cache_transform  # noqa: F401 - đăng ký PlumeCacheTransform
+    from mmdet.datasets.builder import PIPELINES
+
+    if args.arm == "B":
+        if "PlumeCacheTransform" not in PIPELINES:
+            raise SystemExit(
+                "AB_FAILED plume_not_registered — PlumeCacheTransform is missing "
+                "from mmdet PIPELINES, so arm B would train without plume"
+            )
+
+    with torch.no_grad():
+        feature = model.extract_lidar_features([item.to(device) for item in points])
+    log(
+        "AB_FEATURE shape=%s finite=%s"
+        % (list(feature.shape), bool(torch.isfinite(feature).all()))
+    )
+    log(
+        "AB_STEP arm=%s i=1 n_points_min=%d n_points_max=%d n_points_sum=%d "
+        "plume_points=%s source=%s"
+        % (args.arm, min(counts), max(counts), sum(counts),
+           sum(injected) if injected else "n/a", source)
+    )
+    log(
+        "%s arm=%s n_points=%d pipeline_steps=%d tokens=%d"
+        % (marker, args.arm, sum(counts), len(pipeline_types(cfg["train_pipeline"])),
+           len(tokens))
+    )
+    return 0
+
+
+def build_loader(dataset, args, shuffle):
+    from mmdet3d.datasets import build_dataloader
+
+    return build_dataloader(
+        dataset,
+        samples_per_gpu=dataset.spec["batch_size"] if hasattr(dataset, "spec") else 4,
+        workers_per_gpu=args.workers,
+        dist=False,
+        shuffle=shuffle,
+        seed=dataset.spec["seed"] if hasattr(dataset, "spec") else 0,
+    )
+
+
+def loss_terms(losses):
+    """Lan toả head trả ``loss/object/loss_*``; cộng nhầm cả tổng lẫn phần là sai."""
+    import torch
+
+    keys = ["loss"] if "loss" in losses else sorted(
+        name for name in losses if "loss" in name
+    )
+    return [losses[name] for name in keys if torch.is_tensor(losses[name])]
+
+
+def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
+    import torch
+    from mmcv.parallel import scatter
+
+    model.train()
+    params = [p for p in model.parameters() if p.requires_grad]
+    if not params:
+        raise SystemExit("AB_FAILED optimizer — arm %s has no trainable parameter" % args.arm)
+    optimizer = torch.optim.AdamW(
+        params, lr=spec["lr"], weight_decay=spec["weight_decay"]
+    )
+    if spec["warmup_iters"]:
+        raise SystemExit(
+            "AB_FAILED warmup — TRAIN_SPEC['warmup_iters']=%d but this kernel "
+            "implements no warmup; implement it before changing the spec"
+            % spec["warmup_iters"]
+        )
+
+    device_index = torch.cuda.current_device()
+    torch.cuda.reset_peak_memory_stats()
+    iterator = iter(loader)
+    done = 0
+    for step in range(spec["max_iters"]):
+        try:
+            batch = next(iterator)
+        except StopIteration:
+            iterator = iter(loader)
+            batch = next(iterator)
+
+        tokens = tokens_in_batch(batch.get("metas"))
+        counts = point_counts(batch["points"])
+        if args.arm == "B" and cache is not None:
+            injected = [int(cache.get(token).shape[0]) for token in tokens]
+            if not all(value > 0 for value in injected):
+                raise SystemExit(
+                    "AB_FAILED plume_empty step=%d tokens=%s plume=%s — arm B "
+                    "would equal arm A on this batch" % (step + 1, tokens, injected)
+                )
+
+        batch = scatter(batch, [device_index])[0]
+        started = time.perf_counter()
+        losses = model(return_loss=True, **batch)
+        terms = loss_terms(losses)
+        if not terms:
+            raise SystemExit(
+                "AB_FAILED no_loss step=%d keys=%s" % (step + 1, sorted(losses))
+            )
+        loss = sum(terms)
+        if not torch.isfinite(loss):
+            raise SystemExit("AB_FAILED non_finite step=%d loss=%r" % (step + 1, float(loss)))
+
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(params, spec["grad_clip"])
+        optimizer.step()
+        optimizer.zero_grad()
+        torch.cuda.synchronize()
+        done += 1
+
+        if (step + 1) % args.log_every == 0 or step == 0:
+            log(
+                "AB_STEP arm=%s i=%d loss=%.6f n_points_min=%d n_points_max=%d "
+                "n_points_sum=%d s=%.4f"
+                % (args.arm, step + 1, float(loss.item()), min(counts), max(counts),
+                   sum(counts), time.perf_counter() - started)
+            )
+
+    out = pathlib.Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "state_dict": model.state_dict(),
+            "arm": args.arm,
+            "steps": done,
+            "spec": dict(spec),
+            "pipeline": pipeline_types(arm_cfg),
+        },
+        str(out),
+    )
+    log("peak_gb=%.2f" % (torch.cuda.max_memory_allocated() / float(1 << 30)))
+    log(
+        "AB_TRAIN_OK arm=%s steps=%d ckpt=%s size=%d"
+        % (args.arm, done, out, out.stat().st_size)
+    )
+    return 0
+
+
+def train_main(args):
+    import torch
+
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    import mmdet3d.datasets  # noqa: F401 - nạp registry PIPELINES/NuScenesDataset
+    import spray.plume_cache_transform  # noqa: F401 - đăng ký PlumeCacheTransform
+    from mmdet3d.datasets import build_dataset
+    from spray.ab_config import TRAIN_SPEC, assert_one_difference, build_cfg
+    from spray.plume_cache_transform import PlumeCache
+
+    require_code()
+    if not torch.cuda.is_available():
+        raise SystemExit("AB_FAILED device — torch.cuda.is_available() is false")
+    device = torch.device("cuda")
+    log("AB_DEVICE %s torch=%s" % (torch.cuda.get_device_name(0), torch.__version__))
+
+    assert_one_difference(build_cfg("A"), build_cfg("B"))
+    inserted = [
+        step["type"]
+        for step in build_cfg("B")["train_pipeline"]
+        if step["type"] == "PlumeCacheTransform"
+    ]
+    log("AB_ARM_DIFF ok — hai arm khác đúng một bước %s" % inserted[0])
+
+    if args.data_root is None or args.ann_file is None:
+        root, ann, cache_path = data_paths(args)
+        args.data_root = args.data_root or str(root)
+        args.ann_file = args.ann_file or str(ann)
+        if args.plume_cache is None:
+            args.plume_cache = str(cache_path)
+
+    cfg, chain = load_config("model0")
+    log("AB_CONFIG chain=%s" % ",".join(chain))
+    dataset_cfg, arm_cfg = build_dataset_config(cfg, args.arm, args, args.plume_cache)
+    model = build_arm_model(cfg, pathlib.Path(args.checkpoint), device)
+
+    cache = PlumeCache(args.plume_cache) if args.arm == "B" else None
+
+    missing = missing_data(args, args.data_root, args.ann_file, args.plume_cache)
+    dataset = None
+    if not missing:
+        dataset = build_dataset(dataset_cfg)
+        dataset.spec = TRAIN_SPEC
+        log("AB_DATASET n=%d" % len(dataset))
+    elif not args.dry_run:
+        for name, path in missing:
+            log("MISSING_DATA %s %s" % (name, path))
+        raise SystemExit(2)
+    else:
+        for name, path in missing:
+            log("MISSING_DATA %s %s" % (name, path))
+
+    if args.dry_run:
+        return dry_run(
+            args,
+            {"point_cloud_range": cfg["point_cloud_range"], "train_pipeline": arm_cfg},
+            model,
+            dataset,
+            cache,
+        )
+
+    loader = build_loader(dataset, args, shuffle=True)
+    log("AB_PIPELINE steps=%d %s" % (len(arm_cfg), ",".join(pipeline_types(arm_cfg))))
+    return train(args, TRAIN_SPEC, cfg, model, loader, arm_cfg, cache, device)
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    args = apply_task_args(args)
+    if args.stage == "train":
+        return train_main(args)
+    return boot(args)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except Exception:
+        traceback.print_exc()
+        log("AB_FAILED step=unhandled")
+        sys.exit(1)

@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Road Spray Augmentation cho BEVFusion</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#fdfaf7; --ink:#181714; --muted:#77736e; --line:#e8e3dc; --soft:#f4f0ea;
+  --blue:#5fb3cb; --blue-ink:#3f8ea3; --pale:#eaf6f8; --red:#cf776a; --green:#6ea585;
+}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0}
+body{display:grid;place-items:center;overflow:hidden;background:#191b1d;color:var(--ink);font-family:"DM Sans",Arial,sans-serif}
+#stage{position:relative;width:1280px;height:720px;transform-origin:center center}
+.slide{position:absolute;inset:0;display:none;flex-direction:column;overflow:hidden;background:var(--paper);padding:54px 76px 58px}
+.slide.active{display:flex}
+.slide:before,.slide:after{content:"";position:absolute;z-index:0;pointer-events:none;width:420px;height:300px;border-radius:50%;filter:blur(80px);opacity:.34;background:radial-gradient(ellipse,#a5e2ed 0,rgba(165,226,237,.35) 42%,transparent 74%)}
+.slide:before{top:-200px;right:20px}
+.slide:after{bottom:-220px;left:-180px}
+.slide>*{position:relative;z-index:1}
+.hd{display:flex;justify-content:space-between;align-items:center;font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.brand{display:flex;align-items:center;gap:9px;color:var(--ink);font-weight:700}
+.brand i{display:block;width:26px;height:2px;background:var(--blue)}
+.ft{position:absolute!important;left:76px;right:160px;bottom:22px;display:flex;justify-content:space-between;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
+.pg{font-family:"IBM Plex Mono",monospace}
+h1,h2,h3,p{margin:0}
+.kicker{font-size:12px;letter-spacing:.2em;text-transform:uppercase;font-weight:700;color:var(--blue-ink)}
+h2{font-size:46px;line-height:1.05;letter-spacing:-.05em;font-weight:700;margin:8px 0 10px}
+.lead{font-size:16px;line-height:1.5;color:var(--muted);max-width:740px}
+
+/* cover */
+.cover{justify-content:center}
+.cover .title{font-size:76px;line-height:1.02;letter-spacing:-.055em;font-weight:700;max-width:760px;margin:14px 0 18px}
+.cover .title em{font-style:normal;color:var(--blue-ink)}
+.cover .sub{font-size:18px;line-height:1.55;color:var(--muted);max-width:610px}
+.cover .chips{display:flex;gap:8px;margin-top:30px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-size:12px;color:var(--ink)}
+.cover-index{position:absolute;right:76px;top:190px;display:flex;flex-direction:column;gap:20px;width:260px}
+.cover-index div{display:grid;grid-template-columns:36px 1fr;gap:10px;align-items:baseline;border-top:1px solid var(--line);padding-top:10px}
+.cover-index b{font:12px "IBM Plex Mono",monospace;color:var(--blue-ink)}
+.cover-index span{font-size:13px;color:var(--muted)}
+.dotfield{position:absolute;right:38px;top:88px;opacity:.5;pointer-events:none}
+
+/* part 1 */
+.problem .lead{max-width:780px}
+.problem-grid{display:grid;grid-template-columns:1.12fr 1.12fr .86fr;gap:15px;margin-top:20px}
+.pcard{background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px;display:flex;flex-direction:column;min-height:360px}
+.pcard img{width:100%;height:292px;object-fit:contain;background:#fff;border-radius:8px}
+.pcard .cap{font-size:11.5px;line-height:1.45;color:var(--muted);padding:9px 3px 0}
+.takeaway{margin-top:auto;display:flex;gap:12px;align-items:center;background:var(--pale);border-left:3px solid var(--blue);border-radius:0 10px 10px 0;padding:12px 16px;font-size:14px}
+.takeaway b{font-weight:600}
+
+/* method overview */
+.method-grid{display:grid;grid-template-columns:1.12fr .88fr;gap:30px;margin-top:10px;flex:1;align-items:center}
+.method-img{background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px;display:grid;place-items:center}
+.method-img img{width:100%;max-height:430px;object-fit:contain}
+.mlist{display:flex;flex-direction:column}
+.mrow{display:grid;grid-template-columns:30px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.mrow:last-child{border-bottom:0}
+.mrow .n{font:11px "IBM Plex Mono",monospace;color:var(--blue-ink);padding-top:2px}
+.mrow b{display:block;font-size:14.5px;line-height:1.3}
+.mrow span{display:block;font-size:11.5px;color:var(--muted);line-height:1.35;margin-top:2px}
+
+/* step slides */
+.step-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:34px;flex:1;align-items:center}
+.step h2{font-size:44px}
+.step .lead{font-size:15px;max-width:420px}
+.facts{list-style:none;margin:12px 0 0;padding:0}
+.facts li{position:relative;font-size:13.5px;line-height:1.4;padding:5px 0 5px 17px}
+.facts li:before{content:"";position:absolute;left:0;top:11px;width:6px;height:6px;border-radius:50%;background:var(--blue)}
+.formula{margin-top:14px;background:var(--pale);border-left:3px solid var(--blue);border-radius:0 10px 10px 0;padding:11px 15px;font:13px/1.7 "IBM Plex Mono",monospace;color:#1b3a42;white-space:pre-wrap}
+.formula b{color:var(--blue-ink);font-weight:500}
+.codechip{margin-top:8px;font:10.5px "IBM Plex Mono",monospace;color:var(--muted);letter-spacing:.01em}
+.art{height:438px;background:#fff;border:1px solid var(--line);border-radius:18px;display:grid;place-items:center;padding:8px}
+.art svg{width:100%;height:100%}
+
+/* comparison */
+.compare table{width:100%;border-collapse:collapse;margin-top:14px}
+.compare th{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--ink)}
+.compare th:nth-child(1){width:16%}
+.compare td{font-size:12.5px;line-height:1.45;padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.compare td:first-child{font-weight:600}
+.compare td.paper{color:var(--muted)}
+.compare td.repo{color:var(--ink)}
+.compare .note{margin-top:12px;font-size:12px;color:var(--muted)}
+
+/* metro */
+.metro{display:grid;grid-template-columns:repeat(7,1fr);margin-top:36px;position:relative}
+.metro:before{content:"";position:absolute;top:19px;left:6%;right:6%;height:2px;background:var(--line)}
+.stop{text-align:center;padding:0 6px;position:relative}
+.stop .dot{width:11px;height:11px;border-radius:50%;background:var(--paper);border:3px solid var(--blue);margin:14px auto 16px;position:relative;z-index:1}
+.stop b{display:block;font-size:13px}
+.stop span{display:block;font-size:10.5px;line-height:1.35;color:var(--muted);margin-top:4px}
+.metro-note{margin-top:auto;font-size:12px;color:var(--muted)}
+
+/* chain */
+.chain{display:grid;grid-template-columns:repeat(5,1fr);gap:11px;margin-top:22px}
+.node{background:#fff;border:1px solid var(--line);border-radius:13px;padding:13px;min-height:156px;position:relative}
+.node:not(:last-child):after{content:"→";position:absolute;right:-13px;top:50%;transform:translateY(-50%);font-size:14px;color:#b9b2a9}
+.node .num{font:10.5px "IBM Plex Mono",monospace;color:var(--blue-ink)}
+.node b{display:block;font-size:13.5px;margin:7px 0 5px;line-height:1.3}
+.node span{display:block;font-size:11px;line-height:1.4;color:var(--muted)}
+.callout{margin-top:auto;display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:0 10px 10px 0;padding:12px 15px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.callout b{color:var(--ink)}
+
+/* cache */
+.cache-grid{display:grid;grid-template-columns:1.08fr .92fr;gap:34px;flex:1;align-items:center;margin-top:8px}
+.cache-art{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px}
+.cache-facts{display:flex;flex-direction:column;gap:9px}
+.fact{display:grid;grid-template-columns:22px 1fr;gap:9px;background:#fff;border:1px solid var(--line);border-radius:11px;padding:10px 12px}
+.fact i{width:18px;height:18px;border-radius:50%;background:var(--pale);display:grid;place-items:center;font:10px "IBM Plex Mono",monospace;color:var(--blue-ink);font-style:normal}
+.fact b{display:block;font-size:12.5px;line-height:1.3}
+.fact span{display:block;font-size:11px;color:var(--muted);line-height:1.35;margin-top:2px}
+
+/* lanes */
+.lanes{display:flex;flex-direction:column;gap:16px;margin-top:22px}
+.lane{display:grid;grid-template-columns:78px 1fr;gap:12px;align-items:center}
+.lane .tag{font:11.5px "IBM Plex Mono",monospace;color:var(--blue-ink);text-align:right}
+.blocks{display:flex;gap:3px}
+.blk{height:34px;background:#fff;border:1px solid var(--line);border-radius:5px;flex:1;display:grid;place-items:center;font-size:8px;color:#9a958e;overflow:hidden;text-align:center;line-height:1.1;padding:2px}
+.blk.on{background:var(--pale);border-color:var(--blue);color:var(--blue-ink);font-weight:600}
+.spec{display:flex;flex-wrap:wrap;gap:7px;margin-top:18px}
+.specs{display:flex;flex-wrap:wrap;gap:7px;margin-top:22px}
+.spec span{font:11px "IBM Plex Mono",monospace;background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 10px;color:var(--muted)}
+.spec b{color:var(--ink);font-weight:500}
+
+/* gates */
+.gates{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:24px}
+.gate{min-height:156px;background:#fff;border:1px solid var(--line);border-radius:13px;padding:14px 16px;display:flex;flex-direction:column;position:relative}
+.gate .fail{position:static;margin-top:auto;padding-top:9px;border-top:1px dashed #ece5dc;font:10px "IBM Plex Mono",monospace;color:var(--red)}
+.gate .num{font:10.5px "IBM Plex Mono",monospace;color:var(--blue-ink)}
+.gate h3{font-size:14px;line-height:1.3;margin:7px 0 5px}
+.gate p{font-size:11px;line-height:1.45;color:var(--muted)}
+.gate .fail{position:absolute;bottom:11px;left:13px;right:13px;font:9.5px/1.35 "IBM Plex Mono",monospace;color:var(--red)}
+
+/* loop */
+.loop-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:32px;flex:1;align-items:center;margin-top:8px}
+.loop-art{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;height:340px}
+.loop-art svg{width:100%;height:100%}
+.checks{display:flex;flex-direction:column;gap:10px}
+.check{background:#fff;border:1px solid var(--line);border-radius:11px;padding:11px 13px;display:grid;grid-template-columns:22px 1fr;gap:9px}
+.check i{width:18px;height:18px;border-radius:50%;background:var(--pale);display:grid;place-items:center;font:10px "IBM Plex Mono",monospace;color:var(--blue-ink);font-style:normal}
+.check b{display:block;font-size:12.5px;line-height:1.3}
+.check span{display:block;font-size:10.5px;line-height:1.4;color:var(--muted);margin-top:2px}
+
+/* eval */
+.eval-grid{display:grid;grid-template-columns:.92fr 1.08fr;gap:32px;flex:1;align-items:center;margin-top:8px}
+.bignums{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bignum{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.bignum strong{display:block;font:500 27px "IBM Plex Mono",monospace;letter-spacing:-.05em;color:var(--blue-ink)}
+.bignum span{display:block;font-size:10.5px;color:var(--muted);line-height:1.35;margin-top:3px}
+.folds{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.fold{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.fold .tag{font:10.5px "IBM Plex Mono",monospace;color:var(--blue-ink)}
+.fold b{display:block;font-size:12px;margin-top:6px;line-height:1.35}
+.fold span{display:block;font-size:10.5px;color:var(--muted);line-height:1.45;margin-top:4px}
+
+/* metrics */
+.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:20px}
+.mcard{background:#fff;border:1px solid var(--line);border-radius:13px;padding:15px}
+.mcard .num{font:10.5px "IBM Plex Mono",monospace;color:var(--blue-ink)}
+.mcard h3{font-size:15px;margin:7px 0 7px}
+.mcard p{font-size:11.5px;line-height:1.45;color:var(--muted)}
+.mcard .eq{margin-top:9px;background:var(--pale);border-radius:7px;padding:8px 10px;font:11px/1.6 "IBM Plex Mono",monospace;color:#1b3a42;white-space:pre-wrap}
+.bottom18{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:auto;align-items:end}
+.cm{display:grid;grid-template-columns:58px 1fr 1fr;gap:6px}
+.cm-head{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);text-align:center;padding-bottom:3px}
+.cm-side{display:grid;place-items:center;font:9px "IBM Plex Mono",monospace;color:var(--muted);letter-spacing:.06em}
+.cm-cell{border:1px solid var(--line);border-radius:9px;background:#fff;padding:9px 11px}
+.cm-cell b{display:block;font:500 12px "IBM Plex Mono",monospace}
+.cm-cell span{display:block;font-size:10px;line-height:1.35;color:var(--muted);margin-top:2px}
+.cm-cell.tp{background:var(--pale);border-color:var(--blue)}
+.cm-cell.tp b{color:var(--blue-ink)}
+.cm-cell.fp{background:#fdf1ef;border-color:#e8c9c3}
+.cm-cell.fp b{color:var(--red)}
+.cm-cell.fn{background:#fdf8ef;border-color:#e8dcc3}
+.notes18{display:flex;flex-direction:column;gap:9px}
+.notes18 .callout{margin-top:0}
+
+/* status */
+.status-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;flex:1;align-items:center;margin-top:6px}
+.arms{width:100%;border-collapse:collapse}
+.arms th{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);text-align:right;padding:7px 8px;border-bottom:1px solid var(--ink)}
+.arms th:first-child{text-align:left}
+.arms td{font-size:12.5px;padding:8px;border-bottom:1px solid var(--line);text-align:right;font-family:"IBM Plex Mono",monospace}
+.arms td:first-child{text-align:left;font-family:"DM Sans",Arial,sans-serif;font-weight:600}
+.arms .best{color:var(--blue-ink);font-weight:500}
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar-row{display:grid;grid-template-columns:64px 1fr 40px;gap:8px;align-items:center;font-size:10.5px}
+.bar{height:8px;border-radius:4px;background:#efeae4;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--blue);border-radius:4px}
+.bar i.red{background:var(--red)}
+.deltas{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.delta{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.delta strong{display:block;font:500 18px "IBM Plex Mono",monospace;color:var(--red)}
+.delta span{display:block;font-size:9.5px;color:var(--muted);line-height:1.35;margin-top:2px}
+.caveat{font-size:10.5px;line-height:1.45;color:var(--muted);margin-top:10px}
+
+/* closing */
+.closing{justify-content:center}
+.closing .title{font-size:62px;line-height:1.05;letter-spacing:-.055em;font-weight:700;max-width:860px;margin:14px 0 16px}
+.closing .title em{font-style:normal;color:var(--blue-ink)}
+.closing .lead{max-width:620px}
+.next{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:34px}
+.next div{background:#fff;border:1px solid var(--line);border-radius:13px;padding:16px}
+.next b{display:block;font:11px "IBM Plex Mono",monospace;color:var(--blue-ink);margin-bottom:7px}
+.next span{font-size:13px;line-height:1.45}
+
+/* box convention */
+.conv{display:grid;grid-template-columns:1fr 150px 1fr;gap:12px;align-items:center;margin-top:16px}
+.conv-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 14px}
+.conv-card b{display:block;font-size:12px;margin-bottom:4px}
+.conv-card span{font:10.5px/1.5 "IBM Plex Mono",monospace;color:var(--muted)}
+.conv-mid{text-align:center;font:11px/1.6 "IBM Plex Mono",monospace;color:var(--blue-ink);background:var(--pale);border-radius:9px;padding:8px}
+
+/* ab grid */
+.ab-grid{display:grid;grid-template-columns:1.22fr .78fr;gap:24px;margin-top:20px;align-items:start}
+.ab-grid .lanes{margin-top:0}
+.spec-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.spec-card .kicker{font-size:10.5px}
+.spec-card .specs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.spec-card .specs span{font-size:10px;padding:5px 8px}
+
+/* fill + extra blocks */
+.fill{flex:1;display:flex;flex-direction:column;justify-content:center}
+.art{position:relative}
+.art .ghost{position:absolute;top:0;right:18px;font:700 108px/1 "DM Sans";letter-spacing:-.07em;color:#eff9fa;z-index:0}
+.art svg{position:relative;z-index:1}
+.conseq{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-top:18px}
+.conseq div{background:#fff;border:1px solid var(--line);border-radius:11px;padding:11px 13px;font-size:11.5px;line-height:1.4;color:var(--muted)}
+.conseq b{display:block;font-size:12px;color:var(--ink);margin-bottom:3px}
+.lead-row{display:grid;grid-template-columns:1.15fr .85fr;gap:18px;align-items:center;margin-top:14px}
+.lead-art{background:#fff;border:1px solid var(--line);border-radius:14px;height:168px;padding:6px;display:grid;place-items:center}
+.lead-art svg{width:100%;height:100%}
+.anchor{display:flex;align-items:center;gap:9px;margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:11px;padding:11px 13px}
+.anchor-step{font:10.5px "IBM Plex Mono",monospace;border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:var(--muted);white-space:nowrap}
+.anchor-step.on{background:var(--pale);border-color:var(--blue);color:var(--blue-ink);font-weight:600}
+.anchor-arrow{color:#b9b2a9;font-size:12px}
+.anchor-note{margin-left:auto;font-size:10px;color:var(--muted);line-height:1.4;max-width:240px;text-align:right}
+.paired{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-top:14px}
+.paired div{background:#fff;border:1px solid var(--line);border-radius:11px;padding:10px 12px;font-size:11px;line-height:1.4;color:var(--muted)}
+.paired b{display:block;font:11px "IBM Plex Mono",monospace;color:var(--blue-ink);margin-bottom:3px}
+.split{display:flex;align-items:center;gap:12px;margin-top:12px}
+.split-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#efeae4;flex:1}
+.split-bar i{display:block;height:100%}
+.split-num{font:500 18px "IBM Plex Mono",monospace;color:var(--red);white-space:nowrap}
+.split-legend{font-size:9.5px;color:var(--muted);line-height:1.4;margin-top:5px}
+
+#nav{position:fixed;right:24px;bottom:20px;z-index:6;display:flex;gap:8px}
+#nav button{width:36px;height:36px;border-radius:50%;border:1px solid #d9d2cb;background:var(--paper);color:var(--ink);font-size:17px;cursor:pointer}
+#nav button:hover{background:var(--pale)}
+#progress{position:fixed;top:0;left:0;height:3px;background:var(--blue);z-index:8;width:0;transition:width .2s}
+
+/* charts slide */
+.chart-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;margin-top:20px}
+.chart-grid figure{background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px;margin:0;display:flex;flex-direction:column}
+.chart-grid img{width:100%;object-fit:contain;border-radius:6px}
+.chart-grid figcaption{font-size:11.5px;line-height:1.45;color:var(--muted);padding-top:8px}
+.chart-grid figcaption b{color:var(--blue-ink);font-weight:600}
+/* video slide */
+.vid-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-top:18px}
+.vid-grid figure{background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px;margin:0}
+.vid-grid video{width:100%;display:block;border-radius:8px;background:#111}
+.vid-grid figcaption{font-size:11.5px;line-height:1.45;color:var(--muted);padding-top:8px}
+.vid-grid figcaption b{color:var(--ink)}
+/* eval slide */
+.rows17{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.rowcard{background:#fff;border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:0 12px 12px 0;padding:11px 14px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.rowcard b{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}
+.rowcard b em{font-style:normal;color:var(--blue-ink);font-family:"IBM Plex Mono",monospace;font-size:11px}
+.chiprow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chiprow .chip{padding:6px 12px;font-size:11px;font-family:"IBM Plex Mono",monospace}
+/* mini measurement table (step 2) */
+.mini-table{margin-top:12px;background:#fff;border:1px solid var(--line);border-radius:11px;padding:8px 10px}
+.mini-table table{width:100%;border-collapse:collapse;font-size:10.5px;font-family:"IBM Plex Mono",monospace}
+.mini-table td,.mini-table th{padding:4px 3px;text-align:center;border-bottom:1px solid var(--line)}
+.mini-table tr:last-child td{border-bottom:0}
+.mini-table th{color:var(--muted);font-weight:500}
+.mini-table td:first-child,.mini-table th:first-child{text-align:left;color:var(--muted)}
+.mini-table td{color:var(--ink)}
+.whybox{margin-top:10px;background:var(--pale);border-left:3px solid var(--blue);border-radius:0 10px 10px 0;padding:9px 13px;font-size:11.5px;line-height:1.5;color:var(--muted)}
+.whybox b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<main id="stage">
+
+  <!-- 1 · COVER -->
+  <section class="slide cover active">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Báo cáo thực hiện · 2026</span></div>
+    <svg class="dotfield" width="300" height="420" viewBox="0 0 300 420" aria-hidden="true">
+      <g fill="#5fb3cb"><circle cx="250" cy="40" r="3" opacity=".55"/><circle cx="268" cy="70" r="2" opacity=".4"/><circle cx="232" cy="92" r="4" opacity=".5"/><circle cx="276" cy="120" r="2.5" opacity=".35"/><circle cx="245" cy="148" r="3" opacity=".45"/><circle cx="280" cy="178" r="2" opacity=".3"/><circle cx="240" cy="206" r="4" opacity=".4"/><circle cx="270" cy="238" r="2.5" opacity=".3"/><circle cx="250" cy="270" r="3" opacity=".35"/><circle cx="282" cy="300" r="2" opacity=".25"/><circle cx="238" cy="332" r="2.5" opacity=".3"/><circle cx="268" cy="364" r="2" opacity=".2"/></g>
+    </svg>
+    <div class="kicker">3D object detection · LiDAR augmentation</div>
+    <h1 class="title">Road Spray<br>Augmentation cho<br><em>BEVFusion</em></h1>
+    <p class="sub">Mô phỏng road spray theo method của paper, áp vào pipeline nuScenes, rồi đo tác dụng bằng detector LiDAR-only.</p>
+    <div class="chips"><span class="chip">Paper arXiv 2212.08558</span><span class="chip">BEVFusion LiDAR-only</span><span class="chip">nuScenes → SSPP</span></div>
+    <div class="cover-index">
+      <div><b>01</b><span>Bài toán và hướng lựa chọn</span></div>
+      <div><b>02</b><span>Method của paper, từng bước</span></div>
+      <div><b>03</b><span>Training pipeline trong code</span></div>
+    </div>
+    <div class="ft"><span>Road Spray Augmentation · BEVFusion</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 2 · PART 1: PROBLEM (ONE SLIDE, 3 IMAGES) -->
+  <section class="slide problem">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 1 · Bài toán</span></div>
+    <div class="kicker">3D object detection</div>
+    <h2>Bài toán 3DOD</h2>
+    <p class="lead">Road spray tạo cụm điểm giả trên LiDAR và làm detector mất tự tin. Hướng chọn: mô phỏng spray để augment dữ liệu train.</p>
+    <div class="problem-grid">
+      <figure class="pcard"><img src="problem-paper.png" alt="Trang tiêu đề paper mô phỏng road spray cho cảm biến LiDAR"><figcaption class="cap">Paper: mô hình road spray cho LiDAR, không cần mô phỏng động lực học chất lỏng.</figcaption></figure>
+      <figure class="pcard"><img src="problem-table.png" alt="Bảng kết quả paper so sánh các phương pháp mô phỏng spray"><figcaption class="cap">Kết quả tham khảo trên STF: spray augmentation cải thiện AP ở vùng 0–50 m.</figcaption></figure>
+      <figure class="pcard"><img src="problem-dataset.png" alt="Trang giới thiệu road spray dataset của TUdatalib"><figcaption class="cap">Dataset spray thật: 207 scene, 9 mức tốc độ 50–130 km/h.</figcaption></figure>
+    </div>
+    <div class="takeaway"><b>Câu hỏi:</b> BEVFusion LiDAR-only có học được đặc trưng road spray không?</div>
+    <div class="ft"><span>Phần 1 · Bài toán và hướng lựa chọn</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 3 · METHOD OVERVIEW -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Method</span></div>
+    <div class="kicker">Paper · Fig. 2</div>
+    <h2>Sáu khối của paper</h2>
+    <p class="lead">Đúng logic Fig. 2. Repo giữ nguyên cơ chế, khác ở nguồn tham số và hệ tọa độ — slide đối chiếu ở cuối phần.</p>
+    <div class="method-grid">
+      <div class="method-img"><img src="method-flow.png" alt="Sơ đồ method của paper: wet pavement, cluster generation, global vector, update, detection, attenuation"></div>
+      <div class="mlist">
+        <div class="mrow"><span class="n">01</span><div><b>Wet pavement</b><span>Mặt đường ướt — điều kiện để có spray</span></div></div>
+        <div class="mrow"><span class="n">02</span><div><b>Cluster generation</b><span>Sinh cụm sau đuôi xe theo số đo</span></div></div>
+        <div class="mrow"><span class="n">03</span><div><b>Append global vector</b><span>Lưu cụm sống qua nhiều frame</span></div></div>
+        <div class="mrow"><span class="n">04</span><div><b>Update cluster params</b><span>Trôi, giãn, tan theo thời gian</span></div></div>
+        <div class="mrow"><span class="n">05</span><div><b>Generate spray detections</b><span>Tia LiDAR cắt quả cầu</span></div></div>
+        <div class="mrow"><span class="n">06</span><div><b>Apply attenuation</b><span>Suy hao và giữ echo mạnh nhất</span></div></div>
+      </div>
+    </div>
+    <div class="ft"><span>Phần 2 · Method của paper</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 4 · STEP 1 -->
+  <section class="slide step">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Method · Bước 1</span></div>
+    <div class="step-grid">
+      <div>
+        <div class="kicker">01 · Wet pavement</div>
+        <h2>Mặt đường ướt</h2>
+        <p class="lead">Paper làm mất điểm ground do phản xạ gương. Repo <b>không dùng</b> bước này — mặt đường ướt đi vào generator qua <b>wfh</b> (water film height).</p>
+        <ul class="facts"><li>Paper: wet ground model của paper tuyết [9] — ground returns biến mất</li><li>Repo: <b>apply_wet_ground</b> chỉ tính wet_stats; point cloud <b>không đổi</b></li><li>wfh bốc ngẫu nhiên <b>theo scene</b>: 0,1 + Exp(mean 1,0) mm, clip <b>[0,1; 1,2] mm</b></li><li>wfh chỉ tác động qua <b>tuổi thọ cụm T</b> — không đổi mật độ spawn</li></ul>
+        <div class="formula">wfh = 0,1 + Exp(mean = 1,0) mm,  clip [0,1; 1,2]   # 1 wfh / scene
+T = 0,02 · wfh_mm · (v_kmh − 50) + 0,2  [s]
+points_out = points_clean   # không mất điểm ground</div>
+        <div class="codechip">spray/plume_context.py:224 · spray/plume.py:371 · spray/wet_ground.py:140</div>
+      </div>
+      <div class="art">
+        <span class="ghost">01</span>
+        <svg viewBox="0 0 560 420" role="img" aria-label="Minh họa tia phản xạ gương trên mặt đường ướt">
+          <path d="M40 318h480" stroke="#d9d3cb" stroke-width="4"/><path d="M60 362h440" stroke="#e3ddd5" stroke-width="2" stroke-dasharray="22 16"/>
+          <rect x="52" y="252" width="150" height="52" rx="12" fill="#282d2d"/><path d="M84 252l18-34h58l16 34z" fill="#b9dde4"/><circle cx="88" cy="306" r="14" fill="#171918"/><circle cx="168" cy="306" r="14" fill="#171918"/>
+          <circle cx="474" cy="96" r="9" fill="#282d2d"/><text x="448" y="78" fill="#77736e" font-size="12" font-family="IBM Plex Mono">sensor</text>
+          <g stroke="#5fb3cb" stroke-width="2" opacity=".8"><path d="M466 106 246 318"/><path d="M470 108 330 318"/><path d="M474 110 414 318"/></g>
+          <g stroke="#c9c2b9" stroke-width="1.5" stroke-dasharray="4 5"><path d="M246 318 210 236"/><path d="M330 318 300 242"/><path d="M414 318 390 250"/></g>
+          <g fill="#cf776a"><circle cx="246" cy="318" r="5" opacity=".8"/><circle cx="330" cy="318" r="4" opacity=".6"/><circle cx="414" cy="318" r="3.5" opacity=".45"/></g>
+          <text x="230" y="392" fill="#cf776a" font-size="12" font-family="IBM Plex Mono">ground returns bị mất</text>
+          <text x="330" y="208" fill="#8f8a83" font-size="12" font-family="IBM Plex Mono">specular</text>
+        </svg>
+      </div>
+    </div>
+    <div class="ft"><span>Phần 2 · Method · Bước 1</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 5 · STEP 2 -->
+  <section class="slide step">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Method · Bước 2</span></div>
+    <div class="step-grid">
+      <div>
+        <div class="kicker">02 · Cluster generation</div>
+        <h2>Sinh cụm</h2>
+        <p class="lead">Số cụm <b>nhìn thấy trong một frame</b> lấy từ bảng đo RoadSpray static (Δ = 1,0 m, lọc 18–38 m); bán kính lognormal.</p>
+        <div class="mini-table"><table>
+          <tr><th>km/h</th><th>50</th><th>60</th><th>70</th><th>80</th><th>90</th><th>100</th><th>110</th><th>120</th><th>130</th></tr>
+          <tr><th>cụm/frame</th><td>9,0</td><td>14,4</td><td>19,8</td><td>25,1</td><td>30,5</td><td>35,9</td><td>34,9</td><td>34,0</td><td>33,1</td></tr>
+        </table></div>
+        <div class="whybox"><b>Vì sao có rate:</b> bảng đo là số cụm <b>đang sống</b> (trạng thái dừng), generator sinh theo <b>nhịp 0,1 s</b>. Cụm sống trung bình T s ⇒ alive = rate × K ⇒ rate = N_visible / K. Ví dụ @100 km/h: T = 1,2 s ⇒ K ≈ 12,5 ⇒ rate ≈ 2,9 cụm/chu kỳ.</div>
+        <ul class="facts"><li>rate neo tại wfh tham chiếu <b>1 mm</b> — wfh chỉ đổi T</li><li>rate giữ <b>phân số</b>, cộng dồn phần lẻ (<b>_spawn_credit</b>) — làm tròn lệch 30–44% ở tốc độ thấp</li><li>Slab dài |v|·Δt (1,4 m @50 · 2,8 @100 · 3,6 @130), rộng 3,4 m, cao 1,5 m</li></ul>
+        <div class="formula">rate = N_visible(v) / K,   K = 1 / (1 − e^(−Δt/T))
+r ~ 0,3012 · e^(0,8·Z),   Z ~ N(0,1)</div>
+        <div class="codechip">spray/plume.py:26 (bảng đo) · :181 · spray/plume_state.py:222</div>
+      </div>
+      <div class="art">
+        <span class="ghost">02</span>
+        <svg viewBox="0 0 560 420" role="img" aria-label="Minh họa sinh cụm spray trong slab sau xe">
+          <path d="M30 338h500" stroke="#ddd7cf" stroke-width="3"/><path d="M50 378h460" stroke="#e8e2da" stroke-width="2" stroke-dasharray="22 16"/>
+          <rect x="330" y="262" width="170" height="58" rx="14" fill="#282d2d"/><path d="M362 262l20-40h66l18 40z" fill="#b9dde4"/><circle cx="370" cy="320" r="15" fill="#171918"/><circle cx="464" cy="320" r="15" fill="#171918"/>
+          <rect x="150" y="230" width="160" height="108" rx="10" fill="#eaf6f8" stroke="#8ccfdc" stroke-dasharray="7 6"/>
+          <g fill="#5fb3cb"><circle cx="184" cy="276" r="15" opacity=".9"/><circle cx="226" cy="300" r="9" opacity=".75"/><circle cx="254" cy="262" r="20" opacity=".8"/><circle cx="282" cy="310" r="7" opacity=".6"/><circle cx="196" cy="318" r="5" opacity=".55"/><circle cx="266" cy="292" r="12" opacity=".7"/></g>
+          <path d="M318 246h52" stroke="#3f8ea3" stroke-width="3"/><path d="m362 238 13 8-13 8" fill="#3f8ea3"/>
+          <text x="150" y="218" fill="#3f8ea3" font-size="12" font-family="IBM Plex Mono">spawn slab</text>
+          <text x="188" y="368" fill="#77736e" font-size="12" font-family="IBM Plex Mono">L = |v|·Δt</text>
+          <text x="34" y="218" fill="#77736e" font-size="12" font-family="IBM Plex Mono">ego</text>
+        </svg>
+      </div>
+    </div>
+    <div class="ft"><span>Phần 2 · Method · Bước 2</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 6 · STEP 3 -->
+  <section class="slide step">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Method · Bước 3</span></div>
+    <div class="step-grid">
+      <div>
+        <div class="kicker">03 · Append global vector</div>
+        <h2>Kho cụm</h2>
+        <p class="lead">Cụm sống qua nhiều frame trong một kho, khóa theo scene và object.</p>
+        <ul class="facts"><li>Khóa: (scene_token, object_id)</li><li>Reset khi scene_token đổi</li><li>Warm start chạy trước frame đầu</li><li>Tuổi bắt đầu −Δt nên cụm không nổ ngay</li></ul>
+        <div class="formula">state[(scene, obj)] += spawned_clusters
+needs_warm_start(scene)
+    → chạy max_age · T / Δt chu kỳ giả
+pos hệ ego · vel hệ mặt đất</div>
+        <div class="codechip">spray/plume_state.py:291 · :314 · :356</div>
+      </div>
+      <div class="art">
+        <span class="ghost">03</span>
+        <svg viewBox="0 0 560 420" role="img" aria-label="Minh họa kho cụm sống qua các frame">
+          <g font-family="IBM Plex Mono" font-size="11" fill="#8f8a83"><text x="54" y="46">frame t</text><text x="196" y="46">t+1</text><text x="338" y="46">t+2</text><text x="472" y="46">t+3</text></g>
+          <g stroke="#e2dcd4" stroke-width="2"><path d="M64 60v250"/><path d="M206 60v250"/><path d="M348 60v250"/><path d="M490 60v250"/></g>
+          <g fill="#5fb3cb"><circle cx="112" cy="112" r="12"/><circle cx="156" cy="140" r="7"/><circle cx="138" cy="178" r="9"/></g>
+          <g fill="#5fb3cb"><circle cx="204" cy="112" r="10" opacity=".65"/><circle cx="250" cy="140" r="7" opacity=".65"/><circle cx="232" cy="178" r="8" opacity=".65"/><circle cx="290" cy="108" r="13"/><circle cx="304" cy="156" r="8"/></g>
+          <g fill="#5fb3cb"><circle cx="398" cy="112" r="8" opacity=".4"/><circle cx="428" cy="142" r="6" opacity=".4"/><circle cx="414" cy="180" r="7" opacity=".4"/><circle cx="378" cy="118" r="11" opacity=".7"/><circle cx="456" cy="164" r="9" opacity=".7"/><circle cx="480" cy="112" r="12"/></g>
+          <path d="M500 214l20 20m0-20-20 20" stroke="#cf776a" stroke-width="3"/>
+          <text x="432" y="266" fill="#cf776a" font-size="11" font-family="IBM Plex Mono">tan theo xác suất</text>
+          <rect x="72" y="300" width="416" height="62" rx="10" fill="#eaf6f8" stroke="#8ccfdc"/>
+          <text x="92" y="326" fill="#3f8ea3" font-size="12" font-family="IBM Plex Mono">dict[(scene, object)] → list[cluster]</text>
+          <text x="92" y="346" fill="#77736e" font-size="11" font-family="IBM Plex Mono">cụm cũ ở lại, cụm mới append</text>
+        </svg>
+      </div>
+    </div>
+    <div class="ft"><span>Phần 2 · Method · Bước 3</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 7 · STEP 4 -->
+  <section class="slide step">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Method · Bước 4</span></div>
+    <div class="step-grid">
+      <div>
+        <div class="kicker">04 · Update cluster params</div>
+        <h2>Cập nhật cụm</h2>
+        <p class="lead">Mỗi 0,1 s: cập nhật vận tốc, vị trí, tuổi, rồi cho cụm tan theo xác suất.</p>
+        <ul class="facts"><li>Gió 2 m/s từ 208°</li><li>Drag C = −0,15 m⁻¹</li><li>Vị trí cập nhật trong hệ ego</li><li>Tan: P = e^(−Δt/T), trần 12·T</li></ul>
+        <div class="formula">v_air = v_cl − v_wind
+v_cl ← v_cl + C · (v_air/|v_air|) · |v_air|² · Δt
+p ← p + (v_cl − v_ego) · Δt
+P_survive = e^(−Δt/T)</div>
+        <div class="codechip">spray/plume_state.py:499 · :538</div>
+      </div>
+      <div class="art">
+        <span class="ghost">04</span>
+        <svg viewBox="0 0 560 420" role="img" aria-label="Minh họa vector gió, drag và cập nhật vị trí">
+          <path d="M70 330h430" stroke="#e4ded6" stroke-width="2"/>
+          <circle cx="128" cy="250" r="11" fill="#5fb3cb"/>
+          <g stroke="#5fb3cb" stroke-width="3"><path d="M128 250 360 214"/><path d="m352 204 14 9-12 11" fill="#5fb3cb" stroke="none"/></g>
+          <text x="300" y="200" fill="#3f8ea3" font-size="12" font-family="IBM Plex Mono">v_cluster</text>
+          <g stroke="#a7a19a" stroke-width="2.5"><path d="M128 250 238 172"/><path d="m232 164 13 10-10 11" fill="#a7a19a" stroke="none"/></g>
+          <text x="178" y="156" fill="#8f8a83" font-size="12" font-family="IBM Plex Mono">v_wind</text>
+          <g stroke="#cf776a" stroke-width="2" stroke-dasharray="5 5"><path d="M128 250 282 300"/><path d="m274 290 13 11-11 10" fill="#cf776a" stroke="none"/></g>
+          <text x="286" y="318" fill="#cf776a" font-size="12" font-family="IBM Plex Mono">v_air</text>
+          <circle cx="430" cy="268" r="20" fill="#eaf6f8" stroke="#8ccfdc"/><text x="414" y="330" fill="#77736e" font-size="11" font-family="IBM Plex Mono">sau Δt</text>
+          <path d="M128 250 430 268" stroke="#ddd7cf" stroke-width="1.5" stroke-dasharray="3 5"/>
+        </svg>
+      </div>
+    </div>
+    <div class="ft"><span>Phần 2 · Method · Bước 4</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 8 · STEP 5 -->
+  <section class="slide step">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Method · Bước 5</span></div>
+    <div class="step-grid">
+      <div>
+        <div class="kicker">05 · Generate spray detections</div>
+        <h2>Sinh detection</h2>
+        <p class="lead">Tia LiDAR cắt quả cầu; mỗi tia sinh detection theo xác suất.</p>
+        <ul class="facts"><li>Ray–sphere: giải phương trình bậc hai</li><li>P_det0 lognormal theo từng cụm</li><li>Mỗi tia giữ echo mạnh nhất</li><li>SSPP 54.750 tia · nuScenes 36.064 tia</li></ul>
+        <div class="formula">‖t·d − c‖² = r²
+P_hit = min(1, P_det0 · scale) · e^(−age/T)
+ln P_det0 ~ N(−2,3; 1,09²)</div>
+        <div class="codechip">spray/raycast.py:166 · spray/beam_model.py:68</div>
+      </div>
+      <div class="art">
+        <span class="ghost">05</span>
+        <svg viewBox="0 0 560 420" role="img" aria-label="Minh họa tia LiDAR cắt quả cầu và sinh detection">
+          <circle cx="74" cy="210" r="17" fill="#282d2d"/><text x="46" y="250" fill="#77736e" font-size="11" font-family="IBM Plex Mono">LiDAR</text>
+          <g stroke="#5fb3cb" stroke-width="1.8" opacity=".85"><path d="M88 204 522 74"/><path d="M89 210 530 140"/><path d="M89 216 530 212"/><path d="M88 222 524 292"/><path d="M86 228 500 354"/></g>
+          <circle cx="330" cy="196" r="64" fill="#eaf6f8" stroke="#8ccfdc" stroke-width="2"/>
+          <g fill="#3f8ea3"><circle cx="246" cy="168" r="5"/><circle cx="286" cy="146" r="5"/><circle cx="340" cy="128" r="4"/><circle cx="392" cy="158" r="5"/><circle cx="424" cy="198" r="4"/><circle cx="398" cy="238" r="5"/><circle cx="342" cy="258" r="4"/><circle cx="292" cy="238" r="5"/><circle cx="262" cy="208" r="4"/></g>
+          <g stroke="#cf776a" stroke-width="2"><path d="M226 154 192 128"/><path d="M452 250 486 286"/></g>
+          <text x="196" y="112" fill="#cf776a" font-size="11" font-family="IBM Plex Mono">miss</text><text x="490" y="304" fill="#cf776a" font-size="11" font-family="IBM Plex Mono">miss</text>
+          <text x="306" y="288" fill="#3f8ea3" font-size="12" font-family="IBM Plex Mono">hit</text>
+        </svg>
+      </div>
+    </div>
+    <div class="ft"><span>Phần 2 · Method · Bước 5</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 9 · STEP 6 -->
+  <section class="slide step">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Method · Bước 6</span></div>
+    <div class="step-grid">
+      <div>
+        <div class="kicker">06 · Apply attenuation</div>
+        <h2>Suy hao và ghép</h2>
+        <p class="lead">Suy hao theo quãng đường trong plume; giữ echo mạnh nhất trên mỗi tia.</p>
+        <ul class="facts"><li>μ = 0,02 m⁻¹</li><li>Áp cho điểm thật phía sau plume</li><li>Điểm spray có cường độ 0</li><li>Output = real + detections</li></ul>
+        <div class="formula">I ← I · e^(−2·μ·L),   μ = 0,02 m⁻¹
+keep = argmax(score) trên mỗi tia
+points_out = real_remaining + detections</div>
+        <div class="codechip">spray/raycast.py:314 · :600 · spray/plume_transform.py:140</div>
+      </div>
+      <div class="art">
+        <span class="ghost">06</span>
+        <svg viewBox="0 0 560 420" role="img" aria-label="Minh họa suy hao cường độ khi tia đi qua các cụm">
+          <circle cx="64" cy="206" r="15" fill="#282d2d"/><text x="38" y="244" fill="#77736e" font-size="11" font-family="IBM Plex Mono">LiDAR</text>
+          <path d="M80 206h440" stroke="#5fb3cb" stroke-width="2.5"/>
+          <circle cx="216" cy="206" r="48" fill="#eaf6f8" stroke="#8ccfdc"/><circle cx="356" cy="206" r="34" fill="#eaf6f8" stroke="#8ccfdc"/>
+          <rect x="456" y="178" width="52" height="56" rx="7" fill="#282d2d"/>
+          <g fill="#5fb3cb"><rect x="112" y="158" width="10" height="20" rx="2"/><rect x="130" y="158" width="10" height="34" rx="2" opacity=".85"/><rect x="148" y="158" width="10" height="46" rx="2" opacity=".7"/><rect x="166" y="158" width="10" height="40" rx="2" opacity=".55"/></g>
+          <text x="104" y="344" fill="#77736e" font-size="11" font-family="IBM Plex Mono">cường độ giảm theo L</text>
+          <path d="M190 226h52" stroke="#cf776a" stroke-width="2" stroke-dasharray="5 4"/><text x="190" y="252" fill="#cf776a" font-size="11" font-family="IBM Plex Mono">L₁</text>
+          <path d="M300 226h52" stroke="#cf776a" stroke-width="2" stroke-dasharray="5 4"/><text x="300" y="252" fill="#cf776a" font-size="11" font-family="IBM Plex Mono">L₂</text>
+          <text x="420" y="160" fill="#77736e" font-size="11" font-family="IBM Plex Mono">real return</text>
+        </svg>
+      </div>
+    </div>
+    <div class="ft"><span>Phần 2 · Method · Bước 6</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 10 · PAPER VS REPO -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
+    <div class="kicker">Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác</div>
+    <h2>Đối chiếu: số cụm và mật độ</h2>
+    <p class="lead">Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng hộp đo 18–38 m sau mặt đuôi xe.</p>
+    <div class="chart-grid">
+      <figure><img src="chart-cpf.png" alt="Số cụm mỗi frame theo tốc độ"></figure>
+      <figure><img src="chart-pts.png" alt="Điểm mỗi cụm theo tốc độ"></figure>
+    </div>
+    <div class="takeaway"><b>Thiếu số cụm — không thiếu điểm/cụm.</b> Hụt ở <code style='white-space:nowrap'>cluster_rate</code>, không phải <code style='white-space:nowrap'>p_det</code>.</div>
+    <div class="ft"><span>Phần 2 · Đối chiếu (1/2)</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 11 · COMPARE: SHAPE & TAIL -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
+    <div class="kicker">Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác</div>
+    <h2>Đối chiếu: hình dạng và đuôi</h2>
+    <p class="lead">Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng hộp 18–38 m.</p>
+    <div class="chart-grid">
+      <figure><img src="chart-radius.png" alt="Bán kính cụm theo tốc độ"></figure>
+      <figure><img src="chart-p95.png" alt="Điểm mỗi cụm p95 theo tốc độ"></figure>
+    </div>
+    <div class="takeaway"><b>Bán kính thật tăng +70% theo tốc độ — generator phẳng.</b> Đuôi p95: thật cao gấp 2,4× @50 km/h.</div>
+    <div class="ft"><span>Phần 2 · Đối chiếu (2/2)</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 11 · VIDEOS -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Visualize</span></div>
+    <div class="kicker">Visualize</div>
+    <h2>Generator trong chuyển động</h2>
+    <p class="lead">Ba clip render từ chính code <code>spray/</code> — cùng tham số với lúc train: cụm sinh sau đuôi xe, trôi theo gió/drag, tan theo T; tia LiDAR cắt quả cầu mỗi chu kỳ 0,1 s.</p>
+    <div class="vid-grid">
+      <figure><video src="gen_60kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 60 km/h</b> — ngưỡng kích hoạt, cụm thưa, sống ngắn</figcaption></figure>
+      <figure><video src="gen_100kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 100 km/h</b> — tốc độ đối chiếu với Fig. 4/10/11 của paper</figcaption></figure>
+      <figure><video src="plume_vs_real_wfh1_100kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator (trái) vs spray thật (phải)</b> — wfh = 1 mm, 100 km/h</figcaption></figure>
+    </div>
+    <div class="callout" style="margin-top:14px"><div><b>Đọc kèm slide trước:</b> 3 chart nối hình với số — mật độ điểm/cụm khớp, số cụm thiếu 0,22–0,36×.</div></div>
+    <div class="ft"><span>Phần 2 · Generator trong chuyển động</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 11 · PART 3: PIPELINE OVERVIEW -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Training</span></div>
+    <div class="kicker">Training pipeline</div>
+    <h2>Train trên nuScenes · đo trên SSPP</h2>
+    <p class="lead">Fine-tune BEVFusion LiDAR-only với plume augmentation trên nuScenes; thước đo là eval zero-shot trên SSPP, paired A/B theo scene.</p>
+    <div class="metro">
+      <div class="stop"><div class="dot"></div><b>Dữ liệu vào</b><span>train nuScenes · eval SSPP</span></div>
+      <div class="stop"><div class="dot"></div><b>Chuẩn hoá</b><span>scene, box, tốc độ</span></div>
+      <div class="stop"><div class="dot"></div><b>Chọn lead</b><span>0 hoặc 1 xe/frame</span></div>
+      <div class="stop"><div class="dot"></div><b>Cache</b><span>sinh tuần tự, offline</span></div>
+      <div class="stop"><div class="dot"></div><b>A/B</b><span>khác đúng 1 bước</span></div>
+      <div class="stop"><div class="dot"></div><b>Kernel</b><span>boot gate và train</span></div>
+      <div class="stop"><div class="dot"></div><b>Chấm</b><span>zero-shot SSPP · paired theo scene</span></div>
+    </div>
+    <div class="callout"><div><b>Nguồn:</b> docs/train-pipeline-graph.html · 25 node, 26 edge. Mini run đã chạy hết luồng; phần còn thiếu là tài nguyên cho full nuScenes.</div></div>
+    <div class="ft"><span>Phần 3 · Training pipeline</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 12 · DATA PREP -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Chuẩn hoá</span></div>
+    <div class="kicker">nuScenes → plume context</div>
+    <h2>Năm bước chuẩn hoá</h2>
+    <p class="lead">Mỗi frame phải thành một context đúng quy ước của generator.</p>
+    <div class="chain">
+      <div class="node"><div class="num">01</div><b>Scene</b><span>Vá scene_token từ scene_map; thiếu thì raise, không rơi về token frame.</span></div>
+      <div class="node"><div class="num">02</div><b>Box</b><span>z tâm → z đáy; đổi w↔l; lọc car và truck.</span></div>
+      <div class="node"><div class="num">03</div><b>Tốc độ</b><span>Bốc 1 trong 9 mốc theo scene, không dùng ego speed thật.</span></div>
+      <div class="node"><div class="num">04</div><b>Lead</b><span>x &gt; 0, x ≤ 50, |y| ≤ 5; gần nhất thắng.</span></div>
+      <div class="node"><div class="num">05</div><b>Context</b><span>ego/object speed, wfh, road_z, box, velocity.</span></div>
+    </div>
+    <div class="conv">
+      <div class="conv-card"><b>nuScenes</b><span>[x, y, z_tâm, w, l, h, yaw]</span></div>
+      <div class="conv-mid">z − h/2<br>w ↔ l</div>
+      <div class="conv-card"><b>Generator</b><span>[x, y, z_đáy, length, width, height, yaw, vx, vy]</span></div>
+    </div>
+    <div class="lead-row">
+      <div class="lead-art">
+        <svg viewBox="0 0 560 170" role="img" aria-label="Chọn xe dẫn phía trước trong làn và trong 50 mét">
+          <path d="M190 0v170M370 0v170" stroke="#e3ddd5" stroke-width="1.5" stroke-dasharray="6 6"/>
+          <path d="M190 34h180" stroke="#cf776a" stroke-width="1.5" stroke-dasharray="4 5"/>
+          <text x="380" y="30" fill="#cf776a" font-size="9" font-family="IBM Plex Mono">x = 50 m</text>
+          <text x="196" y="164" fill="#8f8a83" font-size="9" font-family="IBM Plex Mono">|y| ≤ 5 m</text>
+          <rect x="262" y="132" width="36" height="24" rx="6" fill="#282d2d"/><text x="270" y="170" fill="#77736e" font-size="9" font-family="IBM Plex Mono">ego</text>
+          <rect x="262" y="62" width="36" height="24" rx="6" fill="#5fb3cb"/><text x="304" y="80" fill="#3f8ea3" font-size="9" font-family="IBM Plex Mono">lead ✓</text>
+          <rect x="414" y="78" width="36" height="24" rx="6" fill="#d8d2ca"/><text x="456" y="96" fill="#8f8a83" font-size="9" font-family="IBM Plex Mono">|y| &gt; 5</text>
+          <rect x="262" y="12" width="36" height="24" rx="6" fill="#e6e0d8"/><text x="304" y="30" fill="#8f8a83" font-size="9" font-family="IBM Plex Mono">quá xa</text>
+          <path d="M298 86h66" stroke="#3f8ea3" stroke-width="1.2" stroke-dasharray="3 4"/>
+        </svg>
+      </div>
+      <div class="callout" style="margin-top:0"><div><b>Vì sao bốc tốc độ:</b> nuScenes đô thị có p50 18,4 km/h, dưới ngưỡng 50 km/h của bảng cụm. Dùng ego speed thật sẽ cho augmentation rỗng.</div></div>
+    </div>
+    <div class="codechip">spray/nuscenes_context.py:60 · :137 · :207 · :264</div>
+    <div class="ft"><span>Phần 3 · Chuẩn hoá dữ liệu</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 13 · CACHE -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Cache</span></div>
+    <div class="kicker">Offline · một lần</div>
+    <h2>Sinh plume trước khi train</h2>
+    <div class="cache-grid">
+      <div class="cache-art">
+        <svg viewBox="0 0 560 380" role="img" aria-label="Minh họa keyframe 0,5 giây chia thành 5 chu kỳ 0,1 giây và ghi cache">
+          <text x="30" y="42" fill="#77736e" font-size="11" font-family="IBM Plex Mono">keyframe nuScenes · 0,5 s</text>
+          <path d="M30 82h500" stroke="#ddd7cf" stroke-width="3"/>
+          <g fill="#5fb3cb"><circle cx="60" cy="82" r="8"/><circle cx="160" cy="82" r="8"/><circle cx="260" cy="82" r="8"/><circle cx="360" cy="82" r="8"/><circle cx="460" cy="82" r="8"/></g>
+          <g font-family="IBM Plex Mono" font-size="10" fill="#8f8a83"><text x="44" y="112">0,0</text><text x="144" y="112">0,1</text><text x="244" y="112">0,2</text><text x="344" y="112">0,3</text><text x="444" y="112">0,4</text><text x="494" y="112">0,5 s</text></g>
+          <g font-family="IBM Plex Mono" font-size="11" fill="#3f8ea3"><text x="30" y="152">dt = 0,1 s · substeps = 5</text></g>
+          <rect x="30" y="176" width="500" height="74" rx="10" fill="#eaf6f8" stroke="#8ccfdc"/>
+          <text x="48" y="204" fill="#3f8ea3" font-size="12" font-family="IBM Plex Mono">PlumeState · một state xuyên scene</text>
+          <text x="48" y="228" fill="#77736e" font-size="11" font-family="IBM Plex Mono">advance → prune → spawn, lặp 5 lần</text>
+          <path d="M280 250v34" stroke="#b9b2a9" stroke-width="2"/><path d="m273 278 7 9 7-9" fill="#b9b2a9"/>
+          <rect x="30" y="296" width="500" height="56" rx="10" fill="#fff" stroke="#e8e3dc"/>
+          <text x="48" y="320" fill="#181714" font-size="12" font-family="IBM Plex Mono">cache.npz · tokens · offsets · points</text>
+          <text x="48" y="340" fill="#77736e" font-size="10.5" font-family="IBM Plex Mono">tra token → (M, 5) · frame không lead vẫn có entry rỗng</text>
+        </svg>
+      </div>
+      <div class="cache-facts">
+        <div class="fact"><i>1</i><div><b>Tuần tự theo (scene, timestamp)</b><span>Generator có trạng thái; chạy song song sẽ làm mật độ sụp mà không báo lỗi.</span></div></div>
+        <div class="fact"><i>2</i><div><b>Chu kỳ 0,1 s · substeps = 5</b><span>Keyframe nuScenes cách 0,5 s; dt = 0,5 một bước làm cụm thưa còn 0,23–0,51× (prune dùng e^(−Δt/T)). Lặp 5 bước 0,1 s khôi phục đích ±10%.</span></div></div>
+        <div class="fact"><i>3</i><div><b>Deterministic</b><span>Cùng token → cùng đám mây ở mọi epoch; dataloader nhiều worker an toàn.</span></div></div>
+        <div class="fact"><i>4</i><div><b>Entry rỗng vẫn ghi</b><span>Dataloader tra token nào cũng thấy, kể cả frame không có xe dẫn.</span></div></div>
+      </div>
+    </div>
+    <div class="codechip">scripts/build_plume_cache.py:230 · spray/plume_cache_transform.py:28</div>
+    <div class="ft"><span>Phần 3 · Sinh cache offline</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 14 · A/B -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · A/B</span></div>
+    <div class="kicker">Hai arm · một biến</div>
+    <h2>Khác đúng một bước</h2>
+    <p class="lead">Cùng ngân sách, cùng pipeline; arm B chèn đúng một transform. Pipeline dùng leaf <b>mini_lidar</b> — đã bỏ 7 bước camera/map và tắt use_camera (checkpoint lidar-only có 0 key encoders.camera).</p>
+    <div class="ab-grid">
+      <div class="lanes">
+        <div class="lane"><span class="tag">ARM A</span><div class="blocks"><div class="blk">Load</div><div class="blk">Anno</div><div class="blk">...</div><div class="blk">Rot</div><div class="blk">Flip</div><div class="blk">Range</div><div class="blk">Format</div><div class="blk">...</div><div class="blk">17 bước</div></div></div>
+        <div class="lane"><span class="tag">ARM B</span><div class="blocks"><div class="blk">Load</div><div class="blk">Anno</div><div class="blk on">Plume</div><div class="blk">...</div><div class="blk">Rot</div><div class="blk">Flip</div><div class="blk">Range</div><div class="blk">Format</div><div class="blk">...</div><div class="blk">18 bước</div></div></div>
+      </div>
+      <div class="spec-card">
+        <div class="kicker">TRAIN_SPEC</div>
+        <div class="specs"><span><b>seed</b> 0</span><span><b>max_iters</b> 2.000</span><span><b>AdamW</b> 1e−4</span><span><b>batch</b> 4</span><span><b>grad_clip</b> 35</span><span><b>warmup</b> 0</span><span><b>eval_every</b> 500</span><span><b>weight_decay</b> 0,01</span></div>
+      </div>
+    </div>
+    <div class="anchor"><span class="anchor-step">LoadAnnotations3D</span><span class="anchor-arrow">→</span><span class="anchor-step on">PlumeCacheTransform</span><span class="anchor-arrow">→</span><span class="anchor-step">GlobalRotScaleTrans</span><span class="anchor-note">GT đã nạp; augmentation hình học phải biến đổi cả plume cùng points.</span></div>
+    <div class="callout" style="margin-top:14px"><div><b>Bất biến:</b> <code>diff_paths(A, B)</code> phải trả đúng 1 đường. So theo chuỗi type, không theo index — chèn 1 bước làm lệch toàn bộ index phía sau.</div></div>
+    <div class="codechip">spray/ab_config.py:16 · :65 · :82</div>
+    <div class="ft"><span>Phần 3 · Cấu hình A/B</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 15 · BOOT -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Kernel boot</span></div>
+    <div class="kicker">Fail sớm</div>
+    <h2>Boot gate trước khi đốt GPU</h2>
+    <p class="lead">Tầng boot chạy bằng Python hệ thống, trước 25 phút build venv.</p>
+    <div class="gates">
+      <div class="gate"><div class="num">01</div><h3>Code và pin</h3><p>Extract code dataset; clone BEVFusion đúng pin da93b27; assert commit thật sự là pin đó.</p><div class="fail">sai pin → fail</div></div>
+      <div class="gate"><div class="num">02</div><h3>Checkpoint</h3><p>LiDAR-only phải đúng 33.362.653 byte; bản fusion 163.715.701 byte bị từ chối.</p><div class="fail">sai byte → fail</div></div>
+      <div class="gate"><div class="num">03</div><h3>Dữ liệu</h3><p>Đủ ann_file, data_root, dbinfos, maps, plume_cache trước khi build.</p><div class="fail">thiếu → fail</div></div>
+      <div class="gate"><div class="num">04</div><h3>Cache</h3><p>Đếm token rỗng; mọi frame phải có entry, kể cả frame không có xe dẫn.</p><div class="fail">empty &gt; 0 → exit 3</div></div>
+      <div class="gate"><div class="num">05</div><h3>Venv</h3><p>Python 3.8 · torch 1.10.1+cu113 · mmcv-full 1.4.0, cài đúng pin.</p><div class="fail">lệch pin → fail</div></div>
+      <div class="gate"><div class="num">06</div><h3>Build</h3><p>Compile CUDA ops; re-exec ở tầng train sau khi venv xong.</p><div class="fail">ops lỗi → fail</div></div>
+    </div>
+    <div class="callout"><div><b>Cái bẫy:</b> checkpoint fusion 163.715.701 byte vẫn “load thành công” với <code>strict=False</code>, nhưng model chỉ được khởi tạo một nửa. Vì vậy phải kiểm tra số byte.</div></div>
+    <div class="codechip">kaggle/train_nuscenes/main.py:59 · :195 · :368 · :414</div>
+    <div class="ft"><span>Phần 3 · Kernel boot gate</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 16 · TRAIN LOOP -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Train loop</span></div>
+    <div class="kicker">2.000 iteration</div>
+    <h2>Vòng train có kiểm chứng plume</h2>
+    <div class="loop-grid">
+      <div class="loop-art">
+        <svg viewBox="0 0 560 340" role="img" aria-label="Minh họa vòng train và ba điểm kiểm tra">
+          <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#a7a19a"/></marker></defs>
+          <g font-family="IBM Plex Mono" font-size="11" fill="#181714">
+            <rect x="34" y="58" width="96" height="44" rx="9" fill="#eaf6f8" stroke="#8ccfdc"/><text x="60" y="85">batch</text>
+            <rect x="170" y="58" width="104" height="44" rx="9" fill="#fff" stroke="#e8e3dc"/><text x="196" y="85">forward</text>
+            <rect x="314" y="58" width="86" height="44" rx="9" fill="#fff" stroke="#e8e3dc"/><text x="342" y="85">loss</text>
+            <rect x="440" y="58" width="96" height="44" rx="9" fill="#fff" stroke="#e8e3dc"/><text x="458" y="85">backward</text>
+          </g>
+          <g stroke="#a7a19a" stroke-width="2" marker-end="url(#ar)"><path d="M130 80h38"/><path d="M274 80h38"/><path d="M400 80h38"/></g>
+          <path d="M488 102v150H82V102" fill="none" stroke="#a7a19a" stroke-width="2" marker-end="url(#ar)" stroke-dasharray="6 5"/>
+          <g font-family="IBM Plex Mono" font-size="10" fill="#3f8ea3"><text x="230" y="196">step · lặp 2.000 lần</text></g>
+          <g><circle cx="222" cy="58" r="10" fill="#eaf6f8"/><text x="218" y="62" font-size="10" fill="#3f8ea3" font-family="IBM Plex Mono">✓</text><circle cx="357" cy="58" r="10" fill="#eaf6f8"/><text x="353" y="62" font-size="10" fill="#3f8ea3" font-family="IBM Plex Mono">✓</text><circle cx="488" cy="58" r="10" fill="#eaf6f8"/><text x="484" y="62" font-size="10" fill="#3f8ea3" font-family="IBM Plex Mono">✓</text></g>
+          <g font-family="DM Sans" font-size="10" fill="#77736e"><text x="34" y="270">batch: token → cache</text><text x="34" y="290">forward: plume nối vào points</text><text x="34" y="310">loss: phải hữu hạn</text></g>
+        </svg>
+      </div>
+      <div class="checks">
+        <div class="check"><i>1</i><div><b>Checkpoint khớp kiến trúc</b><span><code>strict=False</code> nhưng missing và unexpected phải rỗng.</span></div></div>
+        <div class="check"><i>2</i><div><b>Plume vào được model</b><span>Mọi token trong batch phải có cache &gt; 0 điểm; nếu không, dừng với <code>AB_FAILED plume_empty</code>.</span></div></div>
+        <div class="check"><i>3</i><div><b>Loss hữu hạn</b><span>Loss không hữu hạn → <code>AB_FAILED</code>, không tin log suông.</span></div></div>
+        <div class="check"><i>4</i><div><b>Log AB_STEP</b><span>Ghi <code>n_points_min/max/sum</code> để đối chiếu với lần push arm A.</span></div></div>
+      </div>
+    </div>
+    <div class="codechip">kaggle/train_nuscenes/main.py:479 · :616 · :698 · :723</div>
+    <div class="ft"><span>Phần 3 · Vòng train</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 17 · EVAL DESIGN -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Đánh giá</span></div>
+    <div class="kicker">SSPP · 3-fold leave-speed-out</div>
+    <h2>Eval zero-shot trên SSPP</h2>
+    <p class="lead">Model chỉ train trên nuScenes — SSPP thuần eval. Model 0 / A / B chấm trên cùng frame, paired theo scene.</p>
+    <div class="eval-grid">
+      <div>
+        <div class="bignums">
+          <div class="bignum"><strong>207</strong><span>scene · 17.419 frame</span></div>
+          <div class="bignum"><strong>36</strong><span>human box · 2.587 frame · itr = 1</span></div>
+          <div class="bignum"><strong>171</strong><span>pseudo box · 14.832 frame · itr 2…6</span></div>
+          <div class="bignum"><strong>1×</strong><span>mỗi scene test đúng 1 lần (pooled out-of-fold)</span></div>
+        </div>
+        <div class="rows17">
+          <div class="rowcard"><b>QUYẾT ĐỊNH — human n=36</b>MDE 0,90 det/frame · paired theo scene</div>
+          <div class="rowcard"><b>PHỤ — +pseudo n=207</b>MDE 0,38 · chỉ tin khi <code>RANK</code> human/pseudo khớp</div>
+        </div>
+        <div class="chiprow">
+          <span class="chip">1 box/frame</span>
+          <span class="chip">nhãn = hàm của cloud</span>
+          <span class="chip">thưa gấp 2,2×</span>
+        </div>
+      </div>
+      <div>
+        <div class="folds">
+          <div class="fold"><div class="tag">FOLD 1</div><b>Test</b><span>50 · 80 · 110 km/h</span><b style="margin-top:10px">Frame</b><span>6.707</span></div>
+          <div class="fold"><div class="tag">FOLD 2</div><b>Test</b><span>60 · 90 · 120 km/h</span><b style="margin-top:10px">Frame</b><span>5.338</span></div>
+          <div class="fold"><div class="tag">FOLD 3</div><b>Test</b><span>70 · 100 · 130 km/h</span><b style="margin-top:10px">Frame</b><span>5.374</span></div>
+        </div>
+        <div class="callout" style="margin-top:14px"><div><b>Gate pseudo:</b> BEV IoU p50 ≥ 0,90 — đo 0,929 / 0,931 · 3D IoU p50 ≥ 0,85 — đo 0,872. Match=0 ⇒ chỉ còn human n=36.</div></div>
+      </div>
+    </div>
+    <div class="paired"><div><b>1 · GHÉP CẶP</b>Chỉ giữ frame có đủ dự đoán của mọi checkpoint trên cùng frame.</div><div><b>2 · TÍNH Δ</b>Δ từng scene trước, rồi mới gộp; không gộp frame trước.</div><div><b>3 · CI95</b>Bootstrap percentile 20.000 lần theo scene; báo effect size.</div></div>
+    <div class="codechip">docs/adr/0006 · D1 · D4 · .scratch/nuscenes-train/issues/14-rank-check-pseudo.md · scripts/ab_eval.py</div>
+    <div class="ft"><span>Phần 3 · Thiết kế đánh giá</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 18 · METRICS -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 3 · Metrics</span></div>
+    <div class="kicker">Định nghĩa</div>
+    <h2>Đo cái gì, khớp thế nào</h2>
+    <p class="lead">Khớp label-agnostic với mọi xe; mỗi frame có thể có 1–2 box.</p>
+    <div class="metric-grid">
+      <div class="mcard"><div class="num">01 · KHỚP</div><h3>Một quy tắc</h3><p>Dự đoán và GT khớp khi BEV IoU ≥ 0,5, score ≥ τ = 0,20, range ≤ 54 m.</p><div class="eq">IoU_bev ≥ 0,5
+score ≥ τ
+‖xy‖ ≤ 54 m</div></div>
+      <div class="mcard"><div class="num">02 · ĐẾM</div><h3>TP · FP · FN</h3><p>Mỗi GT khớp tối đa một dự đoán; dự đoán thừa là FP, GT bỏ sót là FN.</p><div class="eq">recall = TP / (TP + FN)
+precision = TP / (TP + FP)
+FP/frame = FP / n_frames</div></div>
+      <div class="mcard"><div class="num">03 · KẾT LUẬN</div><h3>Paired theo scene</h3><p>Tính Δ cho từng scene, rồi bootstrap percentile 20.000 lần (T23).</p><div class="eq">Δ_scene = metric(B) − metric(A)
+CI95 = percentile(bootstrap)
+claim khi cận dưới CI ≥ X</div></div>
+    </div>
+    <div class="bottom18">
+      <div class="cm">
+        <div class="cm-head"></div><div class="cm-head">Dự đoán +</div><div class="cm-head">Dự đoán −</div>
+        <div class="cm-side">GT +</div>
+        <div class="cm-cell tp"><b>TP</b><span>khớp, vào recall</span></div>
+        <div class="cm-cell fn"><b>FN</b><span>xe thật bị bỏ</span></div>
+        <div class="cm-side">GT −</div>
+        <div class="cm-cell fp"><b>FP</b><span>spray bị đoán thành xe</span></div>
+        <div class="cm-cell tn"><b>TN</b><span>không dùng trong metric</span></div>
+      </div>
+      <div class="notes18">
+        <div class="callout"><div><b>Không pass/fail nhị phân:</b> báo effect size + CI95; primary metric là FP/frame và recall.</div></div>
+        <div class="callout"><div><b>Đơn vị bootstrap:</b> scene, không phải frame — frame trong cùng scene không độc lập.</div></div>
+      </div>
+    </div>
+    <div class="codechip">proxy_eval/matcher.py:33 · scripts/sspp_infer.py:750 · :860 · ADR-0006 D3</div>
+    <div class="ft"><span>Phần 3 · Định nghĩa metric</span><span class="pg"></span></div>
+  </section>
+
+
+
+</main>
+<nav id="nav"><button type="button" aria-label="Slide trước" onclick="move(-1)">←</button><button type="button" aria-label="Slide tiếp" onclick="move(1)">→</button></nav>
+<script>
+const pages=[...document.querySelectorAll('.slide')];
+let current=0;
+const requested=parseInt(new URLSearchParams(location.search).get('slide')||'',10);
+if(Number.isFinite(requested))current=Math.max(0,Math.min(pages.length-1,requested-1));
+function render(){
+  pages.forEach((page,index)=>{
+    page.classList.toggle('active',index===current);
+    const pg=page.querySelector('.pg');
+    if(pg)pg.textContent=String(index+1).padStart(2,'0')+' / '+String(pages.length).padStart(2,'0');
+  });
+  document.querySelector('#progress').style.width=((current+1)/pages.length*100)+'%';
+}
+function move(step){current=Math.max(0,Math.min(pages.length-1,current+step));render();}
+addEventListener('keydown',event=>{
+  if(['ArrowRight','PageDown',' '].includes(event.key))move(1);
+  if(['ArrowLeft','PageUp'].includes(event.key))move(-1);
+  if(event.key==='Home'){current=0;render();}
+  if(event.key==='End'){current=pages.length-1;render();}
+});
+function fit(){const scale=Math.min(innerWidth/1280,innerHeight/720)*.96;document.querySelector('#stage').style.transform=`scale(${scale})`;}
+addEventListener('resize',fit);fit();render();
+</script>
+</body>
+</html>

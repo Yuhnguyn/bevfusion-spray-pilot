@@ -31,7 +31,7 @@ from dataclasses import asdict, is_dataclass
 
 import numpy as np
 
-from spray.beam_model import load_beam_table
+from spray.beam_model import BeamTable, load_beam_table
 from spray.plume import (
     PlumeConfig,
     PlumeStats,
@@ -64,6 +64,7 @@ class PlumeTransform:
         enabled: bool = True,
         seed: int = 0,
         wet_ground: WetGroundConfig | None = None,
+        beam_table: BeamTable | None = None,
         **kwargs,
     ) -> None:
         if isinstance(config, PlumeConfig):
@@ -75,6 +76,7 @@ class PlumeTransform:
         self.enabled = bool(enabled)
         self.seed = int(seed)
         self.wet_ground = wet_ground
+        self.beam_table = beam_table if beam_table is not None else load_beam_table()
         self.epoch = 0
         self._state = None
 
@@ -130,7 +132,7 @@ class PlumeTransform:
         raycast = raycast_frame(
             clean,
             state.select_alive(),
-            table=load_beam_table(),
+            table=self.beam_table,
             road_z_m=context.road_z_m,
             rng=np.random.default_rng(seed),
         )
