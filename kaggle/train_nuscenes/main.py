@@ -705,25 +705,35 @@ def build_dataset_config(cfg, arm, args, cache):
 
 
 def absolutise_lidar_paths(infos_path, raw_root, out_path=None):
-    """Trả bản infos đã trỏ ``lidar_path`` về ``raw_root`` thật của máy này.
+    """Trả bản infos đã trỏ ``lidar_path`` **và** ``sweeps[].data_path`` về máy này.
 
-    Vendor phiên bản này **không** join ``dataset_root`` vào ``lidar_path``:
-    ``NuScenesDataset.get_data_info`` copy thẳng
-    ``lidar_path=info["lidar_path"]`` (``nuscenes_dataset.py:203-214``), rồi
-    ``LoadPointsFromFile`` mở đúng chuỗi đó (``loading.py:392``). Nên
-    ``lidar_path`` phải là đường dẫn **tuyệt đối đúng trên máy đang chạy**.
+    Vendor phiên bản này **không** join ``dataset_root`` vào đường dẫn file:
 
-    Đo được trên kernel train v4 (infos do kernel prepare sinh):
+    - keyframe: ``NuScenesDataset.get_data_info`` copy thẳng
+      ``lidar_path=info["lidar_path"]`` (``nuscenes_dataset.py:214``), rồi
+      ``LoadPointsFromFile`` mở đúng chuỗi đó (``loading.py:392``).
+    - sweep: ``LoadPointsFromMultiSweeps`` gọi
+      ``self._load_points(sweep["data_path"])`` (``loading.py:209``) — cùng
+      cách, không join gì.
 
-        '/root/prepare_nuscenes/nuscenes_root/samples/LIDAR_TOP/n015-...bin'
-        323/323 tuyệt đối, nhưng `/root/prepare_nuscenes/` chỉ tồn tại trong
-        kernel prepare — kernel train không thấy.
+    Nên cả hai phải là đường dẫn **tuyệt đối đúng trên máy đang chạy**.
 
-    Vì vậy **không** được bỏ qua đường dẫn tuyệt đối (bản trước làm thế nên
-    ``patched=0`` và sẽ nổ ở batch đầu). Cách đúng: lấy phần ``samples/...``
-    (đuôi sau ``nuscenes_root/``, hoặc sau ``/samples/`` nếu không có) rồi ghép
-    lại theo ``raw_root`` của máy này. ``raw_root`` là thư mục **chứa**
-    ``samples/`` — tức thư mục nuScenes.
+    Đo được trên output kernel prepare (2026-11-30, 323 info):
+
+        lidar_path  = '/root/prepare_nuscenes/nuscenes_root/samples/LIDAR_TOP/n015-...bin'
+                      323/323 tuyệt đối, nhưng /root/prepare_nuscenes/ chỉ tồn
+                      tại trong kernel prepare
+        sweeps[].data_path = 'sweeps/LIDAR_TOP/n015-...bin'   (TƯƠNG ĐỐI)
+
+    Kernel v7 nổ đúng ở sweeps, sau khi ``lidar_path`` đã vá xong:
+
+        FileNotFoundError: file "sweeps/LIDAR_TOP/n015-...pcd.bin" does not exist
+
+    Nên **không** được bỏ qua đường dẫn tuyệt đối, và **không** được chỉ xử lý
+    ``lidar_path``. Cách làm: nhận diện qua đuôi ``samples/LIDAR_TOP/`` hoặc
+    ``sweeps/LIDAR_TOP/``, ghép lại theo ``raw_root``; nếu bản ghép không tồn
+    tại thì thử biến thể ``samples`` ↔ ``sweeps``, vì tên thư mục khác nhau
+    giữa hai bản converter.
 
     Trả ``(path, n_changed)``. Ghi ra ``out_path`` vì ``/kaggle/input`` chỉ đọc.
     """
@@ -732,20 +742,43 @@ def absolutise_lidar_paths(infos_path, raw_root, out_path=None):
     infos = payload["infos"] if wrapped else payload
     raw = pathlib.Path(raw_root)
     changed = 0
-    for info in infos:
-        current = str(info.get("lidar_path", "")).strip()
+
+    def relocate(current):
+        """Đổi một đường dẫn cũ sang ``raw_root`` của máy này, hoặc None.
+
+        Thử nguyên chuỗi trước (trường hợp thường), rồi mới thử ``sweeps`` ↔
+        ``samples``: hai bản converter đặt sweep ở chỗ khác nhau, và log v7 cho
+        thấy ``sweeps/LIDAR_TOP/...`` nhưng ``lidar_path`` keyframe lại nằm
+        dưới ``samples/LIDAR_TOP/`` — nên cả hai tên đều tồn tại trên đĩa và
+        chỉ cần thử đúng cái nào có.
+        """
         if not current:
-            continue
-        # Đuôi nhận diện được, ưu tiên `samples/` — có ở mọi bản nuScenes.
-        marker = "samples/LIDAR_TOP/"
-        index = current.find(marker)
-        if index < 0:
-            continue
-        relative = current[index:]
-        candidate = raw / relative
-        if candidate.is_file() and str(candidate) != current:
-            info["lidar_path"] = str(candidate)
+            return None
+        variants = [current]
+        if "sweeps/LIDAR_TOP/" in current:
+            variants.append(current.replace("sweeps/LIDAR_TOP/", "samples/LIDAR_TOP/", 1))
+        elif "samples/LIDAR_TOP/" in current:
+            variants.append(current.replace("samples/LIDAR_TOP/", "sweeps/LIDAR_TOP/", 1))
+        for text in variants:
+            for marker in ("samples/LIDAR_TOP/", "sweeps/LIDAR_TOP/"):
+                index = text.find(marker)
+                if index < 0:
+                    continue
+                candidate = raw / text[index:]
+                if candidate.is_file():
+                    return str(candidate) if str(candidate) != current else None
+        return None
+
+    for info in infos:
+        moved = relocate(str(info.get("lidar_path", "")).strip())
+        if moved is not None:
+            info["lidar_path"] = moved
             changed += 1
+        for sweep in info.get("sweeps") or ():
+            moved = relocate(str(sweep.get("data_path", "")).strip())
+            if moved is not None:
+                sweep["data_path"] = moved
+                changed += 1
     if not changed:
         return infos_path, 0
     out = pathlib.Path(out_path) if out_path else pathlib.Path(

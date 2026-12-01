@@ -264,6 +264,10 @@ def test_absolutise_function_rewrites_only_relative_paths(tmp_path):
     (raw / "samples" / "LIDAR_TOP").mkdir(parents=True)
     (raw / "samples" / "LIDAR_TOP" / "a.bin").write_bytes(b"\0" * 8)
 
+    raw_sweeps = raw / "sweeps" / "LIDAR_TOP"
+    raw_sweeps.mkdir(parents=True)
+    (raw_sweeps / "s.bin").write_bytes(b"\0" * 8)
+
     infos = [
         # tương đối — bản cũ xử lý được
         {"token": "t1", "lidar_path": "samples/LIDAR_TOP/a.bin"},
@@ -273,6 +277,14 @@ def test_absolutise_function_rewrites_only_relative_paths(tmp_path):
         {"token": "t2", "lidar_path": "/root/prepare_nuscenes/nuscenes_root/samples/LIDAR_TOP/a.bin"},
         # không có `samples/LIDAR_TOP/` ⇒ không đụng
         {"token": "t3", "lidar_path": "/somewhere/else/x.bin"},
+        # SWEEP: tương đối, dưới `sweeps/`. `loading.py:209` gọi thẳng
+        # `_load_points(sweep["data_path"])` ⇒ nổ nếu không vá. Kernel v7 chết
+        # đúng ở đây: file "sweeps/LIDAR_TOP/n015-...pcd.bin" does not exist
+        {
+            "token": "t4",
+            "lidar_path": "samples/LIDAR_TOP/a.bin",
+            "sweeps": [{"data_path": "sweeps/LIDAR_TOP/s.bin"}],
+        },
     ]
     source_pkl = tmp_path / "infos.pkl"
     with source_pkl.open("wb") as handle:
@@ -280,7 +292,8 @@ def test_absolutise_function_rewrites_only_relative_paths(tmp_path):
 
     out, changed = absolutise(source_pkl, raw, str(tmp_path / "abs.pkl"))
 
-    assert changed == 2, f"t1 và t2 phải đổi, thực tế {changed}"
+    # t1, t2 (lidar_path), t4 (lidar_path + sweep) = 4 lần đổi
+    assert changed == 4, f"kỳ vọng 4 lần đổi, thực tế {changed}"
     payload = pickle.load(open(out, "rb"))
     assert isinstance(payload, dict) and "infos" in payload
     got = payload["infos"]
@@ -290,6 +303,9 @@ def test_absolutise_function_rewrites_only_relative_paths(tmp_path):
         "lidar_path tuyệt đối trỏ kernel prepare phải được trỏ lại raw_root"
     )
     assert got[2]["lidar_path"] == "/somewhere/else/x.bin"
+    assert got[3]["sweeps"][0]["data_path"] == str(raw_sweeps / "s.bin"), (
+        "sweeps[].data_path phải được vá — loading.py:209 mở thẳng nó"
+    )
 
 
 # --- bootstrap.py khong duoc push cung main.py ----------------------------
@@ -645,3 +661,26 @@ def test_build_dataset_config_overrides_the_resolved_dbinfos_path(tmp_path):
     assert not db["info_path"].startswith("data/nuscenes"), (
         "info_path còn trỏ mặc định vendor — ObjectPaste sẽ FileNotFoundError"
     )
+
+
+def test_absolutise_covers_sweeps_not_just_lidar_path():
+    """Phải vá cả ``sweeps[].data_path``, không chỉ ``lidar_path``.
+
+    ``LoadPointsFromMultiSweeps`` gọi ``self._load_points(sweep["data_path"])``
+    (``loading.py:209``) — không join ``dataset_root``, đúng như keyframe. Kernel
+    v7 vá xong ``lidar_path`` (``patched=323``) rồi chết ở sweep đầu tiên:
+
+        FileNotFoundError: file "sweeps/LIDAR_TOP/n015-2018-11-21...
+        __LIDAR_TOP__1542800381747808.pcd.bin" does not exist
+
+    Đây là lần thứ tư trong session mắc cùng một kiểu: sửa một chỗ đọc file mà
+    không rà hết các chỗ khác cũng đọc file.
+    """
+    text = MAIN.read_text()
+    start = text.index("def absolutise_lidar_paths")
+    body = text[start:text.index(chr(10) + "def ", start + 10)]
+    assert "sweeps" in body, "không thấy xử lý sweeps"
+    assert 'sweep.get("data_path"' in body or "sweep[\"data_path\"]" in body, (
+        "phải đọc và ghi data_path của từng sweep"
+    )
+    assert "does not exist" in body, "docstring phải ghi lỗi đã gặp thật"
