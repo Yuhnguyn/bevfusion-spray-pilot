@@ -684,3 +684,75 @@ def test_absolutise_covers_sweeps_not_just_lidar_path():
         "phải đọc và ghi data_path của từng sweep"
     )
     assert "does not exist" in body, "docstring phải ghi lỗi đã gặp thật"
+
+
+# --- preflight: bat het duong dan hong trong MOT luot --------------------
+def test_preflight_catches_missing_sweeps_paths(tmp_path):
+    """Preflight phải bắt ``sweeps[].data_path`` hỏng, không chỉ ``lidar_path``.
+
+    Vì sao: mỗi lượt Kaggle tốn ~10 phút build rồi chết ở đường dẫn đầu tiên
+    sai. Đã mất 4 lượt cho cùng một lớp lỗi (dbinfos → lidar_path → sweeps).
+    Preflight đếm **hết** trong một lượt.
+
+    Đo trên infos thật của kernel prepare (323 info):
+        lidar_path          323/323 tuyệt đối trỏ /root/prepare_nuscenes/
+        sweeps[].data_path  3150 cái, 100% TƯƠNG ĐỐI
+                            297 dưới samples/LIDAR_TOP/
+                            2853 dưới sweeps/LIDAR_TOP/
+    Tức hai dạng tồn tại lẫn nhau trong cùng một file infos.
+    """
+    import pickle
+
+    module = _load_main_module()
+
+    good = tmp_path / "good.bin"
+    good.write_bytes(b"\0" * 8)
+
+    infos = [
+        {"lidar_path": str(good), "sweeps": []},
+        {"lidar_path": str(good), "sweeps": [{"data_path": "sweeps/LIDAR_TOP/missing.bin"}]},
+        {"lidar_path": str(tmp_path / "nope.bin"), "sweeps": []},
+    ]
+    ann = tmp_path / "infos.pkl"
+    with ann.open("wb") as handle:
+        pickle.dump({"infos": infos}, handle)
+
+    problems = module.preflight_infos(ann)
+
+    kinds = {kind for kind, _ in problems}
+    assert "sweeps" in kinds, "không bắt được sweep hỏng"
+    assert "lidar_path" in kinds, "không bắt được lidar_path hỏng"
+
+    by_kind = dict(problems)
+    assert by_kind["sweeps"] == ["sweeps/LIDAR_TOP/missing.bin"]
+    assert by_kind["lidar_path"] == [str(tmp_path / "nope.bin")]
+
+
+def test_preflight_passes_when_every_path_exists(tmp_path):
+    """Không có đường dẫn hỏng ⇒ trả list rỗng (để boot() không chặn nhầm)."""
+    import pickle
+
+    module = _load_main_module()
+
+    good = tmp_path / "good.bin"
+    good.write_bytes(b"\0" * 8)
+    infos = [{"lidar_path": str(good), "sweeps": [{"data_path": str(good)}]}]
+    ann = tmp_path / "infos.pkl"
+    with ann.open("wb") as handle:
+        pickle.dump({"infos": infos}, handle)
+
+    assert module.preflight_infos(ann) == []
+
+
+def test_boot_runs_preflight_before_building_the_dataloader():
+    """``boot()`` phải gọi ``preflight_infos`` và chặn khi có đường dẫn hỏng."""
+    import ast
+
+    tree = ast.parse(MAIN.read_text())
+    boot = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "boot")
+    names = set()
+    for node in ast.walk(boot):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            names.add(node.func.id)
+    assert "preflight_infos" in names, "boot() không gọi preflight_infos"
+    assert "AB_PREFLIGHT_FAILED" in MAIN.read_text()

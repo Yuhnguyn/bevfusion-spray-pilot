@@ -311,6 +311,66 @@ def data_paths(args, repo=REPO):
     return root, ann, cache, raw_root
 
 
+def preflight_infos(ann_file, sample=0):
+    """Kiểm **mọi** đường dẫn file mà dataloader sẽ mở, trước khi vào dataloader.
+
+    Vì sao cần: mỗi lần chạy thật trên Kaggle tốn ~10 phút build môi trường rồi
+    chết ở đường dẫn đầu tiên sai — và chỉ lộ một lỗi mỗi lượt. Đã mất 4 lượt
+    cho cùng một lớp lỗi:
+
+        v4/v6  ObjectPaste → dbinfos              'data/nuscenes/...'
+        v7     LoadPointsFromFile → lidar_path     (vá xong)
+               LoadPointsFromMultiSweeps → sweep   'sweeps/LIDAR_TOP/...'
+
+    Vendor **không** join ``dataset_root`` vào bất kỳ đường dẫn file nào
+    (``nuscenes_dataset.py:214`` cho keyframe, ``loading.py:209`` cho sweep), nên
+    mọi đường dẫn phải tuyệt đối đúng trên máy đang chạy. Hàm này đọc infos và
+    đếm hết, in tổng hợp, rồi trả danh sách file thiếu — một lượt thay vì N.
+
+    ``sample`` > 0 giới hạn số info để kiểm (dùng khi infos lớn).
+    """
+    payload = pickle.load(open(ann_file, "rb"))
+    infos = payload["infos"] if isinstance(payload, dict) else payload
+    if sample:
+        infos = infos[:sample]
+
+    checked = {"lidar_path": 0, "sweeps": 0, "cams": 0}
+    missing = {"lidar_path": [], "sweeps": [], "cams": []}
+
+    def note(kind, text):
+        if not text:
+            missing[kind].append("<empty>")
+            return
+        checked[kind] += 1
+        if not pathlib.Path(text).is_file():
+            missing[kind].append(text)
+
+    for info in infos:
+        note("lidar_path", str(info.get("lidar_path", "")))
+        for sweep in info.get("sweeps") or ():
+            note("sweeps", str(sweep.get("data_path", "")))
+        for camera in (info.get("cams") or {}).values():
+            note("cams", str(camera.get("data_path", "")))
+
+    log(
+        "AB_PREFLIGHT infos=%d lidar=%d sweeps=%d cams=%d"
+        % (len(infos), checked["lidar_path"], checked["sweeps"], checked["cams"])
+    )
+    problems = []
+    for kind in ("lidar_path", "sweeps", "cams"):
+        bad = missing[kind]
+        if not bad:
+            continue
+        log(
+            "AB_PREFLIGHT_MISSING kind=%s n=%d first=%s"
+            % (kind, len(bad), bad[0][:140])
+        )
+        problems.append((kind, bad))
+    if not problems:
+        log("AB_PREFLIGHT_OK every file path in infos exists")
+    return problems
+
+
 def missing_data(args, root, ann, cache):
     """Danh sách ``(tên, đường dẫn)`` còn thiếu — in hết, không dừng ở cái đầu.
 
@@ -493,6 +553,15 @@ def boot(args):
         raise SystemExit(2)
 
     report = check_plume_cache(args, ann, cache)
+    # Kiểm mọi đường dẫn file trước khi dataloader mở cái đầu tiên. Vendor không
+    # join dataset_root vào đâu cả nên đây là nơi duy nhất bắt được lỗi kiểu
+    # "sweeps/LIDAR_TOP/... does not exist" mà không tốn một lượt GPU.
+    path_problems = preflight_infos(ann)
+    if path_problems and not args.dry_run:
+        raise SystemExit(
+            "AB_PREFLIGHT_FAILED kinds=%s — file paths in infos do not exist on "
+            "this machine" % [kind for kind, _ in path_problems]
+        )
     log(
         "AB_INFO arm=%s steps=%d batch=%d lr=%g plume_cache=%s n_tokens=%d"
         % (
