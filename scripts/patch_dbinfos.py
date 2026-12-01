@@ -257,6 +257,41 @@ def write_gt_database(
                 f"{info.get('token', '?')}: gt_boxes {len(gt_boxes)} != gt_names {len(names)}"
             )
 
+        # --- 9 CỘT, KHÔNG PHẢI 7 — đo 2026-12-01, kernel v11 ---
+        # Vendor `create_gt_database.py:276` lấy
+        #     gt_boxes_3d = annos["gt_bboxes_3d"].tensor.numpy()
+        # tức output của `NuScenesDataset.get_ann_info`, mà hàm đó
+        # (`nuscenes_dataset.py:304-307`) ghép thêm 2 cột velocity khi
+        # `with_velocity=True` (mặc định của class, dòng 133):
+        #     gt_bboxes_3d = np.concatenate([gt_bboxes_3d, gt_velocity], axis=-1)
+        # ⇒ `box3d_lidar` trong dbinfos vendor là **[x,y,z,w,l,h,yaw,vx,vy]**.
+        #
+        # Bản trước của hàm này chỉ lưu `info["gt_boxes"]` (7 cột, chưa ghép),
+        # nên `ObjectPaste` nổ khi ghép với box 9 cột của dataset:
+        #     ValueError: all the input array dimensions for the concatenation
+        #     axis must match exactly, but along dimension 1, the array at index
+        #     0 has size 9 and the array at index 1 has size 7
+        #       dbsampler.py:304  boxes = np.concatenate([gt_bboxes, sp_boxes])
+        #
+        # Khớp `code_size = 10` của head (7 box + 2 velocity + 1 label).
+        velocity = np.asarray(info.get("gt_velocity", np.zeros((0, 2))), dtype=np.float32)
+        if velocity.size and len(velocity) == len(gt_boxes):
+            nan_mask = np.isnan(velocity[:, 0])
+            velocity = velocity.copy()
+            velocity[nan_mask] = [0.0, 0.0]
+            gt_boxes_stored = np.concatenate([gt_boxes, velocity], axis=-1)
+        else:
+            # Không có velocity ⇒ 0, đúng như `nan_mask` ở trên xử lý.
+            gt_boxes_stored = np.concatenate(
+                [gt_boxes, np.zeros((len(gt_boxes), 2), dtype=np.float32)], axis=-1
+            )
+        if gt_boxes_stored.shape[1] != 9:
+            raise SystemExit(
+                "DBINFOS_BAD_BOX_COLS %s: %d cột, cần 9 (7 box + vx,vy) — "
+                "ObjectPaste ghép với box 9 cột của dataset"
+                % (info.get("token", "?"), gt_boxes_stored.shape[1])
+            )
+
         lidar_path = dataset_root / info["lidar_path"]
         if not lidar_path.is_file():
             raise SystemExit(f"DBINFOS_MISSING_LIDAR {lidar_path}")
@@ -295,7 +330,7 @@ def write_gt_database(
                     "path": rel_filepath,
                     "image_idx": token,  # vendor dùng sample_idx; ta dùng token
                     "gt_idx": i,
-                    "box3d_lidar": gt_boxes[i],
+                    "box3d_lidar": gt_boxes_stored[i],
                     "num_points_in_gt": int(gt_points.shape[0]),
                     "difficulty": 0,  # vendor: zeros khi annos không có difficulty
                     "group_id": i,  # nuScenes: mỗi object một group

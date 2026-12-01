@@ -156,6 +156,31 @@ Ràng buộc số học — phải khớp vendor để `ObjectPaste` không lệ
 3. **Box format** trong infos nuScenes là `[x, y, z, w, l, h, yaw]`, `gt_boxes`
    đã ở frame LIDAR, `z` là **tâm box**. `points_in_rbbox` nhận `rbbox[:, 3:6]`
    là `(w, l, h)` — đúng thứ tự này, không phải `(l, w, h)`.
+
+   > ⚠️ **ĐÍNH CHÍNH 2026-12-01 (kernel v11 ERROR).** `box3d_lidar` ghi vào
+   > dbinfos là **9 cột**, không phải 7:
+   >
+   >     [x, y, z, w, l, h, yaw, vx, vy]
+   >
+   > Không phải `info["gt_boxes"]`. Vendor `create_gt_database.py:276` lấy
+   > `annos["gt_bboxes_3d"].tensor.numpy()` — output của
+   > `NuScenesDataset.get_ann_info`, mà hàm đó (`nuscenes_dataset.py:304-307`)
+   > **ghép thêm** `gt_velocity` khi `with_velocity=True` (mặc định của class,
+   > dòng 133). Khớp `code_size = 10` của head (7 box + 2 velocity + 1 label).
+   >
+   > Ghi 7 cột thì `ObjectPaste` nổ ngay batch đầu:
+   >
+   >     ValueError: all the input array dimensions for the concatenation axis
+   >     must match exactly, but along dimension 1, the array at index 0 has
+   >     size 9 and the array at index 1 has size 7
+   >       dbsampler.py:304  boxes = np.concatenate([gt_bboxes, sp_boxes])
+   >
+   > `nan` velocity → `[0,0]` (vendor `nan_mask`, `nuscenes_dataset.py:306-307`).
+   > `patch_dbinfos.py` đã sửa + 3 test (`test_box3d_lidar_has_velocity_columns`,
+   > `..._zero_fills_missing_velocity`, `..._replaces_nan_velocity_with_zero`).
+   >
+   > Điểm 1-2 (thứ tự góc, `origin=(0.5,0.5,0)`) **vẫn đúng** — chúng chỉ dùng
+   > 7 cột đầu như vendor (`points_in_rbbox` reshape `-1, 7`).
 4. **`num_points_in_gt`** = số điểm nằm trong box, dùng để lọc khi sample.
 5. **`path`** tương đối so với `--out-dir`, dạng
    `<extra_tag>_gt_database/<token>_<class>_<i>.bin`.

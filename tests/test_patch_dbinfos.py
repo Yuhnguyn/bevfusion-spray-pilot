@@ -433,3 +433,113 @@ def test_main_runs_end_to_end_on_a_nuscenes_style_pickle(tmp_path, capsys):
     assert "DBINFOS_OK" in out
     assert "classes=1" in out
     assert "points=2" in out
+
+
+# --- box3d_lidar phai 9 cot, khong phai 7 — do 2026-12-01, kernel v11 -----
+def test_box3d_lidar_has_velocity_columns(tmp_path):
+    """``box3d_lidar`` phải 9 cột ``[x,y,z,w,l,h,yaw,vx,vy]``.
+
+    Vendor ``create_gt_database.py:276`` lấy
+    ``gt_boxes_3d = annos["gt_bboxes_3d"].tensor.numpy()``, tức output của
+    ``NuScenesDataset.get_ann_info`` — hàm đó ghép velocity vào
+    (``nuscenes_dataset.py:304-307``, ``with_velocity=True`` mặc định dòng 133).
+
+    Bản trước của ``patch_dbinfos`` chỉ lưu ``info["gt_boxes"]`` (7 cột), nên
+    ``ObjectPaste`` nổ khi ghép với box 9 cột của dataset:
+
+        ValueError: all the input array dimensions for the concatenation axis
+        must match exactly, but along dimension 1, the array at index 0 has
+        size 9 and the array at index 1 has size 7
+          dbsampler.py:304  boxes = np.concatenate([gt_bboxes, sp_boxes])
+
+    Khớp ``code_size = 10`` của head (7 box + 2 velocity + 1 label).
+    """
+    import numpy as np
+
+    from scripts.patch_dbinfos import write_gt_database
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    points = np.array(
+        [[1.0, 0.0, 0.5, 0.1], [2.0, 0.0, 0.5, 0.1], [9.0, 9.0, 9.0, 0.1]],
+        dtype=np.float32,
+    )
+    points.tofile(raw / "a.bin")
+
+    box = np.array([[1.5, 0.0, 0.5, 2.0, 4.0, 1.5, 0.0]], dtype=np.float32)
+    velocity = np.array([[12.5, -1.25]], dtype=np.float32)
+    info = {
+        "token": "tok9",
+        "lidar_path": "a.bin",
+        "gt_boxes": box,
+        "gt_names": np.array(["car"]),
+        "gt_velocity": velocity,
+    }
+
+    out = tmp_path / "out"
+    out.mkdir()
+    write_gt_database([info], raw, out, "nuscenes")
+
+    import pickle
+
+    with (out / "nuscenes_dbinfos_train.pkl").open("rb") as handle:
+        database = pickle.load(handle)
+    stored = np.asarray(database["car"][0]["box3d_lidar"])
+    assert stored.shape == (9,), f"kỳ vọng 9 cột, thực tế {stored.shape}"
+    np.testing.assert_allclose(stored[:7], box[0])
+    np.testing.assert_allclose(stored[7:9], velocity[0], err_msg="velocity phải ở cột 7,8")
+
+
+def test_box3d_lidar_zero_fills_missing_velocity(tmp_path):
+    """Không có ``gt_velocity`` ⇒ 2 cột cuối bằng 0, không phải bỏ cột."""
+    import numpy as np
+
+    from scripts.patch_dbinfos import write_gt_database
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    np.array([[1.0, 0.0, 0.5, 0.1]], dtype=np.float32).tofile(raw / "a.bin")
+
+    box = np.array([[1.5, 0.0, 0.5, 2.0, 4.0, 1.5, 0.0]], dtype=np.float32)
+    info = {"token": "tokA", "lidar_path": "a.bin", "gt_boxes": box,
+            "gt_names": np.array(["car"])}
+
+    out = tmp_path / "out"
+    out.mkdir()
+    write_gt_database([info], raw, out, "nuscenes")
+
+    import pickle
+
+    with (out / "nuscenes_dbinfos_train.pkl").open("rb") as handle:
+        stored = np.asarray(pickle.load(handle)["car"][0]["box3d_lidar"])
+
+    assert stored.shape == (9,), stored.shape
+    np.testing.assert_allclose(stored[7:9], [0.0, 0.0])
+
+
+def test_box3d_lidar_replaces_nan_velocity_with_zero(tmp_path):
+    """``nan`` velocity → 0,0 — vendor cũng làm thế (``nan_mask``, dòng 306-307)."""
+    import numpy as np
+
+    from scripts.patch_dbinfos import write_gt_database
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    np.array([[1.0, 0.0, 0.5, 0.1]], dtype=np.float32).tofile(raw / "a.bin")
+
+    box = np.array([[1.5, 0.0, 0.5, 2.0, 4.0, 1.5, 0.0]], dtype=np.float32)
+    velocity = np.array([[np.nan, 3.0]], dtype=np.float32)
+    info = {"token": "tokN", "lidar_path": "a.bin", "gt_boxes": box,
+            "gt_names": np.array(["car"]), "gt_velocity": velocity}
+
+    out = tmp_path / "out"
+    out.mkdir()
+    write_gt_database([info], raw, out, "nuscenes")
+
+    import pickle
+
+    with (out / "nuscenes_dbinfos_train.pkl").open("rb") as handle:
+        stored = np.asarray(pickle.load(handle)["car"][0]["box3d_lidar"])
+
+    assert stored.shape == (9,), stored.shape
+    np.testing.assert_allclose(stored[7:9], [0.0, 0.0])

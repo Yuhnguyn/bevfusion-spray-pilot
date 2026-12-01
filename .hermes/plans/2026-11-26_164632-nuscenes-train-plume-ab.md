@@ -1547,9 +1547,32 @@ pipeline mà model `model0` mong đợi. Việc này phải chốt trước khi 
 - [ ] đặt `use_camera: False` trong config trả về;
 - [ ] test: đếm pipeline sau lọc = 11 bước (17 − 7 + 1 plume ở arm B);
 - [ ] test: arm A và arm B vẫn khác đúng một đường sau khi lọc;
-- [ ] quyết định dứt điểm `ObjectPaste`: hoặc sinh dbinfos (ticket 13) rồi
-      giữ, hoặc bỏ ở cả hai arm và ghi lý do. **Không** để trạng thái "có
+- [x] quyết định dứt điểm `ObjectPaste`: **GIỮ**, sinh dbinfos thật (ticket 13).
+      User chốt 2026-12-01. Lý do: `gt_paste_stop_epoch: 15` ở nhánh LiDAR nghĩa
+      là dây BEVFusion chính thức có dùng; Mini tuy không thiếu box
+      (11 216 box sau `valid_flag` / 323 frame = 34,7 box/frame `[ĐO]`) nhưng
+      bỏ một augmentation có trong pipeline gốc là lệch khỏi dây chuẩn, và
+      không có lợi ích đo được nào bù lại. **Không** để trạng thái "có
       trong pipeline nhưng thiếu dữ liệu".
+
+      **Đính chính kỹ thuật (2026-12-01, kernel v11 ERROR):** ticket 13 dòng 156
+      ghi box format là `[x,y,z,w,l,h,yaw]` (7 cột) — **đúng cho `info["gt_boxes"]`
+      nhưng SAI cho `dbinfos.box3d_lidar`**. Vendor
+      `create_gt_database.py:276` lấy `annos["gt_bboxes_3d"].tensor.numpy()`,
+      tức output của `NuScenesDataset.get_ann_info`, mà hàm đó
+      (`nuscenes_dataset.py:304-307`) **ghép thêm** `gt_velocity` khi
+      `with_velocity=True` (mặc định của class, dòng 133) ⇒
+
+          box3d_lidar = [x, y, z, w, l, h, yaw, vx, vy]   ← 9 cột
+
+      Khớp `code_size = 10` của head (7 box + 2 velocity + 1 label).
+      `patch_dbinfos.py` đã sửa: ghép velocity, `nan` → 0,0 (vendor
+      `nan_mask`), và `SystemExit("DBINFOS_BAD_BOX_COLS")` nếu ≠ 9.
+      Sẽ nổ đúng ở `dbsampler.py:304` nếu sai:
+
+          ValueError: all the input array dimensions for the concatenation axis
+          must match exactly, but along dimension 1, the array at index 0 has
+          size 9 and the array at index 1 has size 7
 
 ---
 
