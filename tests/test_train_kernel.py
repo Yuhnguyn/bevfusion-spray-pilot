@@ -717,7 +717,7 @@ def test_preflight_catches_missing_sweeps_paths(tmp_path):
     with ann.open("wb") as handle:
         pickle.dump({"infos": infos}, handle)
 
-    problems = module.preflight_infos(ann)
+    problems = module.preflight_infos(ann, check_cams=True)
 
     kinds = {kind for kind, _ in problems}
     assert "sweeps" in kinds, "không bắt được sweep hỏng"
@@ -741,18 +741,79 @@ def test_preflight_passes_when_every_path_exists(tmp_path):
     with ann.open("wb") as handle:
         pickle.dump({"infos": infos}, handle)
 
-    assert module.preflight_infos(ann) == []
+    assert module.preflight_infos(ann, check_cams=True) == []
 
 
-def test_boot_runs_preflight_before_building_the_dataloader():
-    """``boot()`` phải gọi ``preflight_infos`` và chặn khi có đường dẫn hỏng."""
+def test_preflight_runs_after_the_path_rewrite_not_before():
+    """``preflight_infos`` phải gọi **sau** ``absolutise_lidar_paths``.
+
+    Kernel v9 gọi nó trong ``boot()``, trên ``ann`` gốc chưa vá, và tự chặn:
+
+        AB_PREFLIGHT infos=323 lidar=323 sweeps=3150 cams=1938
+        AB_PREFLIGHT_MISSING kind=lidar_path n=323 first=/root/prepare_nuscenes/...
+        AB_PREFLIGHT_MISSING kind=sweeps     n=3150 first=sweeps/LIDAR_TOP/...
+        AB_PREFLIGHT_MISSING kind=cams       n=1938 first=samples/CAM_FRONT/...
+        AB_PREFLIGHT_FAILED
+
+    Trong khi chính lượt đó đã vá được 3473 đường dẫn. Đọc code thì thấy, nhưng
+    chỉ log mới cho biết tôi đã đặt sai thứ tự.
+
+    Dùng AST ``lineno``: so vị trí hai lời gọi trong ``train_main``.
+    """
     import ast
 
     tree = ast.parse(MAIN.read_text())
-    boot = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "boot")
-    names = set()
-    for node in ast.walk(boot):
+    main_fn = next(
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "train_main"
+    )
+
+    lines = {}
+    for node in ast.walk(main_fn):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            names.add(node.func.id)
-    assert "preflight_infos" in names, "boot() không gọi preflight_infos"
-    assert "AB_PREFLIGHT_FAILED" in MAIN.read_text()
+            if node.func.id in ("absolutise_lidar_paths", "preflight_infos"):
+                lines.setdefault(node.func.id, node.lineno)
+
+    assert "absolutise_lidar_paths" in lines, "train_main không vá đường dẫn"
+    assert "preflight_infos" in lines, "train_main không gọi preflight"
+    assert lines["preflight_infos"] > lines["absolutise_lidar_paths"], (
+        "preflight phải chạy SAU bản vá, không phải trước "
+        f"(absolutise={lines['absolutise_lidar_paths']}, "
+        f"preflight={lines['preflight_infos']})"
+    )
+
+
+def test_preflight_skips_cams_when_pipeline_has_no_image_step():
+    """``mini_lidar`` không đọc ảnh ⇒ 1938 đường dẫn ``cams`` không phải lỗi.
+
+    Mini chỉ có 4 file ``maps/*.png``; ảnh camera không được mount. Nếu
+    preflight kiểm chúng, arm A lẫn arm B đều bị chặn vì một thứ không ai đọc.
+    """
+    import pickle
+
+    module = _load_main_module()
+
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        import pathlib as _pl
+
+        good = _pl.Path(tmp) / "good.bin"
+        good.write_bytes(b"\0" * 8)
+
+        infos = [
+            {
+                "lidar_path": str(good),
+                "sweeps": [],
+                "cams": {"CAM_FRONT": {"data_path": "samples/CAM_FRONT/nope.jpg"}},
+            }
+        ]
+        ann = _pl.Path(tmp) / "infos.pkl"
+        with ann.open("wb") as handle:
+            pickle.dump({"infos": infos}, handle)
+
+        assert module.preflight_infos(ann, check_cams=False) == [], (
+            "không được chặn vì ảnh camera khi pipeline không đọc ảnh"
+        )
+        # Còn khi pipeline CÓ bước ảnh thì phải bắt
+        problems = module.preflight_infos(ann, check_cams=True)
+        assert [kind for kind, _ in problems] == ["cams"]

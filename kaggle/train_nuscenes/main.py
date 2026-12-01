@@ -311,7 +311,7 @@ def data_paths(args, repo=REPO):
     return root, ann, cache, raw_root
 
 
-def preflight_infos(ann_file, sample=0):
+def preflight_infos(ann_file, sample=0, check_cams=None):
     """Kiểm **mọi** đường dẫn file mà dataloader sẽ mở, trước khi vào dataloader.
 
     Vì sao cần: mỗi lần chạy thật trên Kaggle tốn ~10 phút build môi trường rồi
@@ -324,8 +324,15 @@ def preflight_infos(ann_file, sample=0):
 
     Vendor **không** join ``dataset_root`` vào bất kỳ đường dẫn file nào
     (``nuscenes_dataset.py:214`` cho keyframe, ``loading.py:209`` cho sweep), nên
-    mọi đường dẫn phải tuyệt đối đúng trên máy đang chạy. Hàm này đọc infos và
-    đếm hết, in tổng hợp, rồi trả danh sách file thiếu — một lượt thay vì N.
+    mọi đường dẫn phải tuyệt đối đúng trên máy đang chạy.
+
+    **Phải gọi SAU ``absolutise_lidar_paths``**, trên file đã vá. Kernel v9 gọi
+    trước bản vá nên báo hỏng 323/323 lidar, 3150 sweep, 1938 cams rồi tự chặn —
+    dù chính lượt đó đã vá được 3473 đường dẫn. Đo thật, đừng đoán thứ tự.
+
+    ``check_cams``: ``None`` = tự suy từ pipeline (chỉ kiểm ảnh khi có bước
+    ``LoadMultiViewImageFromFiles``). ``mini_lidar`` không có bước đó, nên 1938
+    ảnh của Mini — vốn không tồn tại trên mount — không phải lỗi.
 
     ``sample`` > 0 giới hạn số info để kiểm (dùng khi infos lớn).
     """
@@ -334,8 +341,24 @@ def preflight_infos(ann_file, sample=0):
     if sample:
         infos = infos[:sample]
 
-    checked = {"lidar_path": 0, "sweeps": 0, "cams": 0}
-    missing = {"lidar_path": [], "sweeps": [], "cams": []}
+    if check_cams is None:
+        # Chỉ kiểm ảnh khi pipeline thật sự có bước đọc ảnh. ``mini_lidar`` bỏ
+        # hết bước ảnh, mà Mini chỉ có 4 file maps/*.png — 1938 đường dẫn
+        # ``cams`` trong infos trỏ tới ảnh KHÔNG được mount. Chặn vì chúng là
+        # sai: arm A lẫn arm B đều không đọc.
+        try:
+            from spray.ab_config import load_base_pipeline
+
+            check_cams = any(
+                step["type"] == "LoadMultiViewImageFromFiles"
+                for step in load_base_pipeline()
+            )
+        except Exception:  # không có mmcv ⇒ suy luận thất bại, kiểm cho chắc
+            check_cams = True
+
+    kinds = ["lidar_path", "sweeps"] + (["cams"] if check_cams else [])
+    checked = {kind: 0 for kind in kinds}
+    missing = {kind: [] for kind in kinds}
 
     def note(kind, text):
         if not text:
@@ -349,15 +372,20 @@ def preflight_infos(ann_file, sample=0):
         note("lidar_path", str(info.get("lidar_path", "")))
         for sweep in info.get("sweeps") or ():
             note("sweeps", str(sweep.get("data_path", "")))
-        for camera in (info.get("cams") or {}).values():
-            note("cams", str(camera.get("data_path", "")))
+        if check_cams:
+            for camera in (info.get("cams") or {}).values():
+                note("cams", str(camera.get("data_path", "")))
 
     log(
-        "AB_PREFLIGHT infos=%d lidar=%d sweeps=%d cams=%d"
-        % (len(infos), checked["lidar_path"], checked["sweeps"], checked["cams"])
+        "AB_PREFLIGHT infos=%d %s cams_checked=%s"
+        % (
+            len(infos),
+            " ".join("%s=%d" % (kind, checked[kind]) for kind in kinds),
+            check_cams,
+        )
     )
     problems = []
-    for kind in ("lidar_path", "sweeps", "cams"):
+    for kind in kinds:
         bad = missing[kind]
         if not bad:
             continue
@@ -553,15 +581,6 @@ def boot(args):
         raise SystemExit(2)
 
     report = check_plume_cache(args, ann, cache)
-    # Kiểm mọi đường dẫn file trước khi dataloader mở cái đầu tiên. Vendor không
-    # join dataset_root vào đâu cả nên đây là nơi duy nhất bắt được lỗi kiểu
-    # "sweeps/LIDAR_TOP/... does not exist" mà không tốn một lượt GPU.
-    path_problems = preflight_infos(ann)
-    if path_problems and not args.dry_run:
-        raise SystemExit(
-            "AB_PREFLIGHT_FAILED kinds=%s — file paths in infos do not exist on "
-            "this machine" % [kind for kind, _ in path_problems]
-        )
     log(
         "AB_INFO arm=%s steps=%d batch=%d lr=%g plume_cache=%s n_tokens=%d"
         % (
@@ -1133,6 +1152,17 @@ def train_main(args):
     else:
         log("AB_LIDAR_PATH patched=0 raw_root=%s — lidar_path already absolute or "
             "not found" % raw_root)
+
+    # Preflight PHẢI sau bản vá trên ``args.ann_file`` (đã trỏ file tuyệt đối
+    # hoá). Kernel v9 gọi nó trong ``boot()`` trên bản gốc chưa vá, nên báo
+    # hỏng 323/323 lidar + 3150 sweep + 1938 cams rồi tự chặn — trong khi chính
+    # lượt đó đã vá được 3473 đường dẫn. Thứ tự sai, không phải dữ liệu sai.
+    path_problems = preflight_infos(args.ann_file)
+    if path_problems and not args.dry_run:
+        raise SystemExit(
+            "AB_PREFLIGHT_FAILED kinds=%s — file paths in infos do not exist on "
+            "this machine" % [kind for kind, _ in path_problems]
+        )
 
     cfg, chain = load_config("mini_lidar")
     log("AB_CONFIG chain=%s" % ",".join(chain))
