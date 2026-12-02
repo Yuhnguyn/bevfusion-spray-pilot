@@ -1179,16 +1179,31 @@ def install_loss_diagnostics(model, log_fn):
                 #   fp32 van nan  => loi la DU LIEU/LOGIC, khong lien quan AMP
                 try:
                     with torch.cuda.amp.autocast(enabled=False):
-                        arguments = [a.float() if isinstance(a, torch.Tensor) else a
-                                     for a in args]
-                        kwargs32 = {
-                            k: (v.float() if isinstance(v, torch.Tensor) else v)
-                            for k, v in kwargs.items()
-                        }
-                        reference = orig(*arguments, **kwargs32)
+                        # CHỈ cast tensor float. `target` của FocalLoss là
+                        # nhãn int64: cast sang float làm nó rơi vào nhánh py
+                        # `F.one_hot(target, ...)` và ném
+                        # `AssertionError` (rỗng) — đúng như log v22:
+                        #   AB_LOSS_NAN_RETRY fn=loss_cls error=AssertionError:
+                        def _f32(a):
+                            if isinstance(a, torch.Tensor) and a.is_floating_point():
+                                return a.float()
+                            return a
+
+                        arguments = [_f32(a) for a in args]
+                        kwargs32 = {k: _f32(v) for k, v in kwargs.items()}
+                        try:
+                            reference = orig(*arguments, **kwargs32)
+                        except AssertionError as inner:
+                            # Kernel CUDA assert input.size(1)==weight.size(0);
+                            # trên CPU đi nhánh py và cần target đúng dtype.
+                            reference = orig(*args, **kwargs)
+                            log_fn("AB_LOSS_NAN_RETRY fn=%s path=cpu_py_fallback" % name)
+                            raise inner
                     verdict = "FINITE" if bool(torch.isfinite(reference).all()) else "NAN"
                     log_fn("AB_LOSS_NAN_RETRY fn=%s fp32=%r verdict=%s"
                            % (name, float(reference), verdict))
+                except AssertionError:
+                    log_fn("AB_LOSS_NAN_RETRY fn=%s note=assert_kernel_vs_py_path" % name)
                 except Exception as exc:  # noqa: BLE001 — chan doan, khong duoc chet
                     log_fn("AB_LOSS_NAN_RETRY fn=%s error=%s: %s"
                            % (name, type(exc).__name__, exc))
@@ -1227,6 +1242,21 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
     # `torch.cuda.amp.autocast` nhận `enabled` từ torch 1.10 trở lên.
     amp_enabled = bool(args.amp) and torch.cuda.is_available()
     scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled) if amp_enabled else None
+    # Bật cờ fp16_enabled cho MỌI module — điều kiện để `@force_fp32` của vendor
+    # thực sự chạy. Không có bước này thì `TransFusionHead.loss` (đã trang bị
+    # @force_fp32 ở transfusion.py:587) trả về ngay đường fp16, và
+    # `sigmoid_focal_loss` của mmcv sinh nan vì `(half)FLT_MIN` underflow = 0
+    # ⇒ `log(max(p, 0)) = log(0) = -inf` khi logit < -16.6355.
+    #
+    # Phải gọi TRƯỚC khi model.train() chạy iteration đầu, và chỉ một lần.
+    if scaler is not None:
+        try:
+            from mmcv.runner import wrap_fp16_model
+
+            wrap_fp16_model(model)
+            log("AB_AMP wrapped=wrap_fp16_model fp16_enabled=True")
+        except Exception as exc:  # noqa: BLE001 — thiếu mmcv thì báo rõ
+            log("AB_AMP wrap_failed=%s: %s" % (type(exc).__name__, exc))
     log("AB_AMP enabled=%s fp16_cfg=%s" % (amp_enabled, cfg.get("fp16") is not None))
 
     device_index = torch.cuda.current_device()

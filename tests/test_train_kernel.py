@@ -1322,6 +1322,103 @@ def test_loss_diagnostics_is_quiet_when_losses_are_finite():
     assert lines == [], f"không được log khi loss hữu hạn: {lines}"
 
 
+def test_fp16_flt_min_underflows_so_the_clamp_is_a_no_op():
+    """Ghi lại NGUYÊN NHÂN GỐC của loss_cls=nan, đo được bằng số.
+
+    mmcv v1.7.1, `sigmoid_focal_loss_cuda_kernel.cuh`::
+
+        T term_p = pow(1 - p, gamma) * log(max(p, (T)FLT_MIN));
+
+    `FLT_MIN` = 1.1754944e-38 là hằng số **float32**. Với T = half,
+    `(T)FLT_MIN` underflow thành đúng 0.0, nên `max(p, 0.0) == p` — clamp
+    chống log(0) mất tác dụng. Rồi `sigmoid(logit)` dưới half underflow về 0
+    khi logit < -16.6355, và `log(0) = -inf` ⇒ loss = nan.
+
+    Khớp log kernel v21/v22:  input_min=-17.7031, pred_min=-17.8281.
+    Đây là UNDERFLOW ở logit rất ÂM, không phải tràn ở logit dương
+    (pred_max chỉ 4.08) — giả thuyết "tràn sigmoid" trước đó là sai.
+    """
+    import torch
+
+    torch = _restore_real_torch()
+
+    # (T)FLT_MIN với T=half -> 0.0, clamp thành no-op
+    flt_min = torch.finfo(torch.float32).tiny
+    assert float(torch.tensor(flt_min, dtype=torch.float16)) == 0.0
+
+    # Ngưỡng underflow ĐO ĐƯỢC: half min subnormal = 5.9604645e-08; sigmoid
+    # làm tròn về 0 khi giá trị < nửa min subnormal (2.98e-08), tức
+    # logit < -17.3287.  (Không phải -16.6355 như suy luận ban đầu — đo mới
+    # đúng, vì half còn biểu diễn được subnormal.)
+    for logit, expect_zero in (
+        (-16.0, False),
+        (-17.0, False),   # 5.96e-08 — vẫn còn subnormal
+        (-17.3, False),   # 5.96e-08
+        (-17.4, True),    # đã về 0
+        (-17.83, True),   # khớp pred_min của kernel v22
+    ):
+        p = torch.tensor([logit], dtype=torch.float16).sigmoid()
+        assert (float(p) == 0.0) is expect_zero, (
+            f"logit={logit}: sigmoid(half)={float(p)!r}, mong đợi zero={expect_zero}"
+        )
+
+    # Term nền (flag_p=0, flag_n=1) với p underflow -> log(max(0,0)) = -inf
+    p = torch.tensor([-17.83], dtype=torch.float16).sigmoid()
+    fmin_half = torch.tensor(flt_min, dtype=torch.float16)
+    term_n = (p ** 2.0) * torch.log(
+        torch.maximum(torch.tensor(1.0, dtype=torch.float16) - p, fmin_half)
+    )
+    assert torch.isfinite(term_n).all(), "term_n của nhãn nền phải hữu hạn"
+    term_p = ((1 - p) ** 2.0) * torch.log(torch.maximum(p, fmin_half))
+    assert not torch.isfinite(term_p).all(), (
+        "term_p phải là -inf khi p underflow — đó chính là nan của loss_cls"
+    )
+
+    # Đối chứng: float32 KHÔNG underflow ở cùng logit đó.
+    p32 = torch.tensor([-17.83], dtype=torch.float32).sigmoid()
+    term_p32 = ((1 - p32) ** 2.0) * torch.log(
+        torch.maximum(p32, torch.tensor([flt_min], dtype=torch.float32))
+    )
+    assert torch.isfinite(term_p32).all(), (
+        "fp32 phải hữu hạn — đây là lý do cần @force_fp32 cho loss"
+    )
+
+
+def test_wrap_fp16_model_is_called_before_the_training_loop():
+    """Phải bật ``fp16_enabled`` để ``@force_fp32`` của vendor có tác dụng.
+
+    `TransFusionHead.loss` có ``@force_fp32(apply_to=("preds_dicts"))``
+    (transfusion.py:587), nhưng mmcv's ``force_fp32`` mở đầu bằng::
+
+        if not (hasattr(args[0], 'fp16_enabled') and args[0].fp16_enabled):
+            return old_func(*args, **kwargs)      # <- chạy fp16, nan
+
+    Cờ đó do ``wrap_fp16_model()`` đặt. Dùng ``torch.cuda.amp.autocast``
+    không đặt cờ, nên @force_fp32 thành no-op và loss chạy trong half.
+    """
+    import ast
+
+    text = MAIN.read_text()
+    tree = ast.parse(text)
+    fn = next(
+        n for n in tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == "train"
+    )
+    body = ast.get_source_segment(text, fn) or ""
+
+    assert "wrap_fp16_model" in body, (
+        "train() phải gọi wrap_fp16_model(model) để bật fp16_enabled"
+    )
+    # Và phải gọi trước vòng lặp for, không phải trong mỗi iteration.
+    wrap_pos = body.find("wrap_fp16_model")
+    loop_pos = body.find("for step in")
+    assert wrap_pos != -1 and loop_pos != -1
+    assert wrap_pos < loop_pos, (
+        "wrap_fp16_model phải được gọi TRƯỚC vòng lặp (một lần), không phải "
+        "trong mỗi iteration"
+    )
+
+
 def test_smoke_does_not_write_a_checkpoint():
     """Smoke thoát TRƯỚC ``torch.save`` — không được ghi đè checkpoint thật."""
     import ast
