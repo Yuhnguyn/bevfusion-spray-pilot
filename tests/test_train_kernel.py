@@ -931,6 +931,76 @@ def test_point_counts_walks_nested_lists_from_the_real_collate():
     assert counts == [40000, 38123], counts
 
 
+def test_train_passes_none_for_camera_args_when_pipeline_has_none():
+    """``model(return_loss=True, **batch)`` phải điền ``None`` cho 8 arg camera.
+
+    ``BEVFusion.forward`` (``mit/bevfusion/mmdet3d/models/fusion_models/
+    bevfusion.py:149-165``) khai báo cứng, **không có default**:
+
+        def forward(self, img, points, camera2ego, lidar2ego, lidar2camera,
+                    lidar2image, camera_intrinsics, img_aug_matrix,
+                    lidar_aug_matrix, metas, ...)
+
+    nhưng chúng chỉ bị đọc trong nhánh ``if sensor == "camera"`` (dòng 168-180).
+    Với ``encoders.camera = None``, vòng lặp chỉ thấy ``"lidar"`` nên 8 giá trị
+    đó không bao giờ được dùng — **nhưng vẫn phải truyền**. Kernel v15 nổ:
+
+        TypeError: forward() missing 7 required positional arguments:
+        'img', 'camera2ego', 'lidar2ego', 'lidar2camera', 'lidar2image',
+        'camera_intrinsics', and 'img_aug_matrix'
+          main.py:1092  losses = model(return_loss=True, **batch)
+
+    ``scripts/sspp_infer.py:745-756`` đã giải đúng bằng cách truyền ``None``
+    tường minh. Test này khoá để hai đường không lệch nhau lần nữa.
+    """
+    import ast
+
+    text = MAIN.read_text()
+    tree = ast.parse(text)
+
+    required = [
+        "img",
+        "camera2ego",
+        "lidar2ego",
+        "lidar2camera",
+        "lidar2image",
+        "camera_intrinsics",
+        "img_aug_matrix",
+        "lidar_aug_matrix",
+    ]
+
+    # Tìm dict literal gán cho `camera_args` trong train()
+    found = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "camera_args":
+                    if isinstance(node.value, ast.Dict):
+                        found = node.value
+    assert found is not None, "không thấy `camera_args = {...}` trong main.py"
+
+    keys = [k.value for k in found.keys if isinstance(k, ast.Constant)]
+    for name in required:
+        assert name in keys, (
+            f"camera_args thiếu '{name}' — forward() sẽ nổ TypeError "
+            f"missing required positional argument"
+        )
+
+    # Và phải được dùng trước khi gọi model
+    model_calls = [
+        n.lineno
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id == "model"
+    ]
+    assert model_calls, "không thấy lời gọi model(...)"
+    assert found.lineno < min(model_calls), (
+        f"camera_args (dòng {found.lineno}) phải khai TRƯỚC lời gọi model "
+        f"(dòng {min(model_calls)})"
+    )
+
+
 def test_smoke_does_not_write_a_checkpoint():
     """Smoke thoát TRƯỚC ``torch.save`` — không được ghi đè checkpoint thật."""
     import ast

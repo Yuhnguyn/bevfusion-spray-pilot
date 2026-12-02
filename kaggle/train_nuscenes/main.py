@@ -1089,6 +1089,45 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
 
         batch = scatter(batch, [device_index])[0]
         started = time.perf_counter()
+        # ``BEVFusion.forward`` (mit/bevfusion/mmdet3d/models/fusion_models/
+        # bevfusion.py:149-165) khai báo CỨNG 8 tham số camera, không có default:
+        #
+        #     def forward(self, img, points, camera2ego, lidar2ego, lidar2camera,
+        #                 lidar2image, camera_intrinsics, img_aug_matrix,
+        #                 lidar_aug_matrix, metas, ...)
+        #
+        # nhưng chúng chỉ được dùng trong nhánh ``if sensor == "camera"``
+        # (dòng 168-180). Với ``encoders.camera = None`` (mini_lidar), vòng lặp
+        # ``for sensor in self.encoders`` chỉ thấy ``"lidar"`` nên 8 giá trị đó
+        # không bao giờ bị đọc — nhưng vẫn phải truyền, nếu không Python báo:
+        #
+        #     TypeError: forward() missing 7 required positional arguments:
+        #     'img', 'camera2ego', 'lidar2ego', 'lidar2camera', 'lidar2image',
+        #     'camera_intrinsics', and 'img_aug_matrix'
+        #       main.py:1092  losses = model(return_loss=True, **batch)
+        #
+        # ``scripts/sspp_infer.py:745-756`` đã giải đúng bài này từ trước bằng
+        # cách truyền ``None`` tường minh — chép lại y hệt để hai đường suy luận
+        # dùng chung một hợp đồng.
+        camera_args = {
+            "img": None,
+            "camera2ego": None,
+            "lidar2ego": None,
+            "lidar2camera": None,
+            "lidar2image": None,
+            "camera_intrinsics": None,
+            "img_aug_matrix": None,
+            # `lidar_aug_matrix` cũng là tham số BẮT BUỘC của forward (dòng 159)
+            # và cũng không có trong pipeline lidar-only — vendor sinh nó ở
+            # `GlobalRotScaleTrans`/`RandomFlip3D` khi có camera. Đo: không có
+            # key này trong infos lẫn trong results sau pipeline.
+            "lidar_aug_matrix": None,
+        }
+        for key, value in camera_args.items():
+            # Chỉ điền khi pipeline không sinh ra (không có bước camera nào).
+            # Nếu có thì tôn trọng giá trị thật từ dataloader.
+            if key not in batch:
+                batch[key] = value
         losses = model(return_loss=True, **batch)
         terms = loss_terms(losses)
         if not terms:
