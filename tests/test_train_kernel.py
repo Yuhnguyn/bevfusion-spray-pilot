@@ -1200,6 +1200,47 @@ def test_read_task_args_falls_back_to_the_code_dataset():
     assert "task_args.txt" in body
 
 
+def test_loss_diagnostics_wraps_every_loss_module():
+    """``install_loss_diagnostics`` phải bọc cả 3 loss của head object.
+
+    Kernel v19::
+
+        terms=[layer_-1_loss_bbox=1.8538, layer_-1_loss_cls=nan,
+               loss_heatmap=1.1974]
+
+    Chỉ ``loss_cls`` nan. Không bọc ``loss_cls`` thì lượt sau vẫn chỉ biết
+    "nan ở đâu" chứ không biết "vì sao" — lại tốn một vòng GPU 25 phút.
+    """
+    import ast
+
+    text = MAIN.read_text()
+    tree = ast.parse(text)
+
+    fn = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "install_loss_diagnostics":
+            fn = node
+    assert fn is not None, "không thấy install_loss_diagnostics()"
+    body = ast.get_source_segment(text, fn) or ""
+
+    for attr in ("loss_cls", "loss_heatmap", "loss_bbox"):
+        assert attr in body, f"diagnostics không bọc {attr}"
+
+    # Phải đo đúng đại lượng phân biệt (a) fp16 tràn sigmoid vs (b) dữ liệu
+    assert "sigmoid" in body, "phải đo sigmoid của input (nghi phạm fp16 tràn)"
+    assert "half()" in body, "phải cast fp16 để thấy đúng cái autocast làm"
+    assert "input_max" in body, "phải log input_max để so với ngưỡng tràn"
+
+    # Và phải được cài trong train()
+    train_fn = next(
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "train"
+    )
+    train_body = ast.get_source_segment(text, train_fn) or ""
+    assert "install_loss_diagnostics(model" in train_body, (
+        "train() phải gọi install_loss_diagnostics(model, log)"
+    )
+
+
 def test_smoke_does_not_write_a_checkpoint():
     """Smoke thoát TRƯỚC ``torch.save`` — không được ghi đè checkpoint thật."""
     import ast

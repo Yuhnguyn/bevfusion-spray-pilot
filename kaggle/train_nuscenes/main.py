@@ -1077,11 +1077,94 @@ def loss_terms(losses):
     return [losses[name] for name in keys if torch.is_tensor(losses[name])]
 
 
+def install_loss_diagnostics(model, log_fn):
+    """Bọc loss module của head ``object`` để log INPUT khi output nan.
+
+    Kernel v19 chỉ ra đúng term nhưng chưa đủ để biết vì sao:
+
+        AB_FAILED non_finite step=17 loss=nan
+        terms=[layer_-1_loss_bbox=1.8538, layer_-1_loss_cls=nan,
+               loss_heatmap=1.1974]
+
+    ``loss_bbox`` (L1) và ``loss_heatmap`` (GaussianFocal) hữu hạn, chỉ
+    ``loss_cls`` (``FocalLoss(use_sigmoid=True, gamma=2, alpha=0.25)`` —
+    ``configs/nuscenes/det/transfusion/default.yaml:64-70``) nan.
+
+    Hai nghi phạm, phép đo này phân biệt được ngay trong một vòng GPU:
+
+    (a) **fp16 tràn sigmoid.** ``float16`` có spacing 0,000977 tại 1,0, nên
+        ``sigmoid(logit)`` làm tròn thành đúng 1,0 khi logit ≳ 10 (đo được:
+        logit=10 → sigmoid_fp32=0.99995 → fp16=1.0). Khi đó ``log(1-p) = -inf``
+        và focal loss thành nan.
+
+    (b) **dữ liệu/logic.** Logit vẫn nhỏ, input hữu hạn.
+
+    Log ``sigmoid_eq1`` (bao nhiêu phần tử sigmoid ra đúng 1,0 sau khi cast về
+    fp16) và ``input_max``. Nếu ``sigmoid_eq1 > 0`` và ``input_max ≥ 10`` thì
+    đúng là (a).
+    """
+    import torch
+
+    head = getattr(model, "heads", {}).get("object") if hasattr(model, "heads") else None
+    if head is None:
+        return
+    budget = {"left": 6}
+
+    for attr in ("loss_cls", "loss_heatmap", "loss_bbox"):
+        module = getattr(head, attr, None)
+        if module is None:
+            continue
+        original = module.forward
+
+        def make(orig, name):
+            def forward(*args, **kwargs):
+                out = orig(*args, **kwargs)
+                if budget["left"] <= 0:
+                    return out
+                try:
+                    if bool(torch.isfinite(out).all()):
+                        return out
+                except Exception:
+                    return out
+                budget["left"] -= 1
+
+                pred = args[0] if args else kwargs.get("pred")
+                parts = []
+                if isinstance(pred, torch.Tensor):
+                    raw = pred.detach().float()
+                    parts.append(
+                        "input_min=%.6g input_max=%.6g input_nonfinite=%d"
+                        % (float(raw.min()), float(raw.max()),
+                           int((~torch.isfinite(raw)).sum()))
+                    )
+                    sig = raw.sigmoid()
+                    parts.append("sigmoid_max=%.8f" % float(sig.max()))
+                    parts.append("sigmoid_eq1=%d/%d"
+                                 % (int((sig >= 1.0 - 1e-7).sum()), sig.numel()))
+                    # fp16 hoá sigmoid để thấy đúng cái mà autocast làm
+                    sig16 = sig.half().float()
+                    parts.append("sigmoid_fp16_eq1=%d/%d"
+                                 % (int((sig16 >= 1.0).sum()), sig16.numel()))
+                if len(args) > 1 and isinstance(args[1], torch.Tensor):
+                    tgt = args[1].detach().float()
+                    parts.append("target_pos=%d/%d" % (int((tgt > 0).sum()), tgt.numel()))
+                log_fn("AB_LOSS_NAN fn=%s out=%r %s" % (name, float(out), " ".join(parts)))
+                return out
+
+            return forward
+
+        module.forward = make(original, attr)
+
+
 def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
     import torch
     from mmcv.parallel import scatter
 
     model.train()
+    # Bọc loss module TRƯỚC vòng lặp: khi một term thành nan, log input của nó
+    # (xem install_loss_diagnostics — kernel v19 chỉ nói được term NÀO nan,
+    # không nói được VÌ SAO).
+    install_loss_diagnostics(model, log)
     params = [p for p in model.parameters() if p.requires_grad]
     if not params:
         raise SystemExit("AB_FAILED optimizer — arm %s has no trainable parameter" % args.arm)
