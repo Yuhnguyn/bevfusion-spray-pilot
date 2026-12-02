@@ -1,1 +1,1 @@
---arm=B --max-iters=2000 --seed=0 --smoke --out=/kaggle/working/arm_b.pth
+--arm=A --max-iters=2000 --seed=0 --out=/kaggle/working/arm_a.pth
