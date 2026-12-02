@@ -1001,6 +1001,35 @@ def test_train_passes_none_for_camera_args_when_pipeline_has_none():
     )
 
 
+def test_training_uses_amp_because_config_declares_fp16():
+    """``train()`` phải bật AMP — config có ``fp16`` nên vendor cũng bật.
+
+    Kernel v16 chết:
+
+        RuntimeError: CUDA out of memory. Tried to allocate 792.00 MiB
+        (GPU 0; 14.56 GiB total; 8.29 GiB already allocated; 386.81 MiB free)
+          main.py:1141  loss.backward()
+
+    Không phải batch quá lớn: ``configs/default.yaml:20`` có ``fp16``
+    (``{'loss_scale': {'growth_interval': 2000}}``) và vendor dùng nó qua
+    ``Fp16OptimizerHook`` (``mmdet3d/apis/train.py:75-86``). ``main.py`` tự
+    viết vòng lặp nên phải tự bật ``torch.cuda.amp``; bỏ qua thì activation
+    giữ float32 ⇒ VRAM gấp đôi.
+    """
+    text = MAIN.read_text()
+
+    assert "GradScaler" in text, "thiếu GradScaler — AMP chưa bật"
+    assert "autocast" in text, "thiếu autocast — forward vẫn float32"
+    assert "scaler.scale(loss)" in text, "backward phải qua scaler.scale() để scale loss"
+    assert "scaler.unscale_(optimizer)" in text, (
+        "phải unscale_ TRƯỚC clip_grad_norm_, nếu không clip áp lên gradient đã scale"
+    )
+    assert "scaler.step(optimizer)" in text and "scaler.update()" in text
+
+    # --no-amp phải tồn tại để tắt được khi cần đối chứng
+    assert "--no-amp" in text, "thiếu cờ --no-amp để tắt AMP khi cần"
+
+
 def test_smoke_does_not_write_a_checkpoint():
     """Smoke thoát TRƯỚC ``torch.save`` — không được ghi đè checkpoint thật."""
     import ast

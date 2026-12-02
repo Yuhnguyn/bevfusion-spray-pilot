@@ -131,6 +131,18 @@ def parse_args(argv):
     parser.add_argument("--ann-file", default=None)
     parser.add_argument("--plume-cache", default=None)
     parser.add_argument("--checkpoint", default=None)
+    parser.add_argument(
+        "--no-amp",
+        dest="amp",
+        action="store_false",
+        help=(
+            "tắt AMP. Mặc định BẬT: chain config có `fp16` "
+            "(configs/default.yaml:20) nên dây chính thức của vendor chạy "
+            "Fp16OptimizerHook (mmdet3d/apis/train.py:75-86). Tắt đi thì "
+            "activation giữ float32, VRAM gấp đôi — kernel v16 OOM vì thế."
+        ),
+    )
+    parser.set_defaults(amp=True)
     return parser.parse_args(argv)
 
 
@@ -1040,6 +1052,14 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
             % spec["warmup_iters"]
         )
 
+    # AMP: config có `fp16` thì vendor bật `Fp16OptimizerHook`. Kernel v16 chết
+    # CUDA OOM vì không bật — xem ghi chú ở `loss.backward()` phía dưới.
+    # Ở torch 1.10 (T4 image), `torch.cuda.amp.GradScaler` có `enabled` và
+    # `torch.cuda.amp.autocast` nhận `enabled` từ torch 1.10 trở lên.
+    amp_enabled = bool(args.amp) and torch.cuda.is_available()
+    scaler = torch.cuda.amp.GradScaler(enabled=amp_enabled) if amp_enabled else None
+    log("AB_AMP enabled=%s fp16_cfg=%s" % (amp_enabled, cfg.get("fp16") is not None))
+
     device_index = torch.cuda.current_device()
     torch.cuda.reset_peak_memory_stats()
     iterator = iter(loader)
@@ -1128,7 +1148,8 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
             # Nếu có thì tôn trọng giá trị thật từ dataloader.
             if key not in batch:
                 batch[key] = value
-        losses = model(return_loss=True, **batch)
+        with torch.cuda.amp.autocast(enabled=bool(scaler is not None)):
+            losses = model(return_loss=True, **batch)
         terms = loss_terms(losses)
         if not terms:
             raise SystemExit(
@@ -1138,9 +1159,32 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
         if not torch.isfinite(loss):
             raise SystemExit("AB_FAILED non_finite step=%d loss=%r" % (step + 1, float(loss)))
 
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(params, spec["grad_clip"])
-        optimizer.step()
+        # AMP — kernel v16 chết vì CUDA OOM ở đúng dòng này:
+        #
+        #   RuntimeError: CUDA out of memory. Tried to allocate 792.00 MiB
+        #   (GPU 0; 14.56 GiB total; 8.29 GiB already allocated; 386.81 MiB free)
+        #     main.py:1141  loss.backward()
+        #
+        # Nguyên nhân gốc KHÔNG phải batch quá lớn: chain config có `fp16`
+        # (`configs/default.yaml:20`, `{'loss_scale': {'growth_interval': 2000}}`)
+        # nhưng `main.py` không hề dùng. Vendor dùng nó qua
+        # `Fp16OptimizerHook` (`mmdet3d/apis/train.py:75-86`). Không bật AMP thì
+        # activation giữ float32 ⇒ gấp đôi VRAM so với dây chính thức.
+        #
+        # Dùng `torch.cuda.amp` thay `Fp16OptimizerHook` vì ta tự viết vòng lặp
+        # (không qua `train_detector` của mmdet) — cùng ngữ nghĩa: forward dưới
+        # autocast, backward qua GradScaler, và scaler lo cả việc bỏ bước khi
+        # gradient không hữu hạn (thay cho `clip_grad_norm_` vô điều kiện).
+        if scaler is not None:
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(params, spec["grad_clip"])
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(params, spec["grad_clip"])
+            optimizer.step()
         optimizer.zero_grad()
         torch.cuda.synchronize()
         done += 1
