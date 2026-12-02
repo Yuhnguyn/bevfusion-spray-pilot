@@ -657,8 +657,27 @@ def boot(args):
         "--data-root", str(root),
         "--ann-file", str(ann),
     ]
+    # Mọi cờ mang NGỮ NGHĨA THÍ NGHIỆM phải được chuyển sang tiến trình con.
+    # Bản trước bỏ sót, nên kernel v17 log `AB_INFO arm=B steps=2000` và chạy
+    # tới bước 9 dù `task_args.txt` có `--smoke`:
+    #
+    #   - `--smoke`   ⇒ mất, tiến trình con chạy total_iters = max_iters = 2000
+    #   - `--max-iters`, `--seed` ⇒ mất, tiến trình con dùng default của
+    #     TRAIN_SPEC, nên `task_args.txt` ghi gì cũng không tới được vòng lặp
+    #   - `--no-amp` ⇒ mất
+    #
+    # `apply_task_args` còn bị chặn sớm bởi `if "--stage" in sys.argv: return`
+    # (dòng 151), nên tiến trình con KHÔNG tự đọc lại task_args.txt để bù.
+    if args.smoke:
+        argv.append("--smoke")
     if args.dry_run:
         argv.append("--dry-run")
+    if args.max_iters is not None:
+        argv += ["--max-iters", str(args.max_iters)]
+    if args.seed is not None:
+        argv += ["--seed", str(args.seed)]
+    if not getattr(args, "amp", True):
+        argv.append("--no-amp")
     if args.arm == "B":
         argv += ["--plume-cache", str(cache)]
 

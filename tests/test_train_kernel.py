@@ -1071,6 +1071,63 @@ def test_plume_guard_is_cumulative_not_per_batch():
     )
 
 
+def test_boot_forwards_experiment_flags_to_the_reexec_child():
+    """``boot()`` phải chuyển ``--smoke``/``--max-iters``/``--seed`` sang con.
+
+    Kernel v17 chạy tới bước 9 rồi chết vì guard plume, NHƯNG log ghi
+    ``AB_INFO arm=B steps=2000`` dù ``task_args.txt`` có ``--smoke``. Nghĩa là
+    ``--smoke`` chưa bao giờ có hiệu lực — và mọi lượt kernel từ trước cũng vậy.
+
+    Cơ chế: ``boot()`` build ``argv`` cho tiến trình con (re-exec trong venv
+    pinned) rồi ``subprocess.call``. Bản cũ chỉ chuyển ``--arm``, ``--out``,
+    ``--log-every``, ``--workers``, ``--checkpoint``, ``--data-root``,
+    ``--ann-file``, ``--dry-run``, ``--plume-cache``.
+
+    ``apply_task_args`` KHÔNG cứu được: dòng 151 là
+
+        if "--stage" in sys.argv:
+            return args
+
+    nên tiến trình con (luôn có ``--stage train``) bỏ qua task_args.txt hoàn
+    toàn. Cờ nào không được boot() chuyển thì mất hẳn.
+    """
+    import ast
+
+    tree = ast.parse(MAIN.read_text())
+
+    # Tìm hàm boot()
+    boot_fn = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "boot":
+            boot_fn = node
+    assert boot_fn is not None, "không thấy hàm boot()"
+
+    # Tìm list literal gán cho argv
+    argv_node = None
+    for node in ast.walk(boot_fn):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "argv":
+                    if isinstance(node.value, ast.List):
+                        argv_node = node.value
+    assert argv_node is not None, "không thấy `argv = [...]` trong boot()"
+
+    flags = {
+        elt.value
+        for elt in argv_node.elts
+        if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+    }
+
+    # Các cờ mang ngữ nghĩa thí nghiệm phải có mặt trong argv tĩnh
+    # (hoặc được append có điều kiện — kiểm bằng text cho các cờ có điều kiện).
+    boot_src = ast.get_source_segment(MAIN.read_text(), boot_fn) or ""
+    for flag in ("--smoke", "--max-iters", "--seed"):
+        assert flag in flags or f'"{flag}"' in boot_src, (
+            f"boot() không chuyển '{flag}' sang tiến trình con ⇒ cờ này mất "
+            f"tác dụng (apply_task_args bị chặn bởi `--stage` trong sys.argv)"
+        )
+
+
 def test_smoke_does_not_write_a_checkpoint():
     """Smoke thoát TRƯỚC ``torch.save`` — không được ghi đè checkpoint thật."""
     import ast
