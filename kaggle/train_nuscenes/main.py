@@ -1105,7 +1105,20 @@ def install_loss_diagnostics(model, log_fn):
     """
     import torch
 
-    head = getattr(model, "heads", {}).get("object") if hasattr(model, "heads") else None
+    # ``model.heads`` là ``nn.ModuleDict`` (``bevfusion.py:64``), KHÔNG phải
+    # dict thường — nó không có ``.get()``. Kernel v20 chết ở đúng dòng này:
+    #
+    #   File "/kaggle/src/script.py", line 1108, in install_loss_diagnostics
+    #     head = getattr(model, "heads", {}).get("object") if hasattr(...)
+    #   AttributeError: 'ModuleDict' object has no attribute 'get'
+    #
+    # ``ModuleDict.__getitem__`` ném ``KeyError``, và nhánh ``__getattr__`` của
+    # ``nn.Module`` cũng ném ``AttributeError`` cho thuộc tính lạ, nên phải
+    # kiểm bằng ``"object" in heads`` trước.
+    heads = getattr(model, "heads", None)
+    if heads is None or "object" not in heads:
+        return
+    head = heads["object"]
     if head is None:
         return
     budget = {"left": 6}

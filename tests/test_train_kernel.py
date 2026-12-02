@@ -600,7 +600,15 @@ def test_mini_lidar_keeps_model_and_optimizer_of_model0():
 
 # --- build_dataset_config: phai GHI DE gia tri da resolve, khong chi namespace
 def _load_main_module():
-    """Nạp ``main.py`` với đồ giả cho mmcv/mmdet3d (máy này không có)."""
+    """Nạp ``main.py`` với đồ giả cho mmcv/mmdet3d (máy này không có).
+
+    LƯU Ý: hàm này cài module **giả** tên ``torch`` vào ``sys.modules`` để
+    ``import torch`` trong ``main.py`` chạy được. Máy này CÓ torch thật, nên
+    test nào cần torch thật (``nn.ModuleDict``, tensor ops) phải gọi
+    ``_restore_real_torch()`` sau đó — nếu không sẽ gặp::
+
+        ModuleNotFoundError: No module named 'torch.nn'; 'torch' is not a package
+    """
     import sys
     import types
 
@@ -614,6 +622,28 @@ def _load_main_module():
     module = _ilu.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _restore_real_torch():
+    """Gỡ ``torch`` giả khỏi ``sys.modules`` để dùng torch thật.
+
+    ``_load_main_module`` nhét ``types.ModuleType("torch")`` vào
+    ``sys.modules``; để nguyên thì ``import torch.nn`` báo
+    ``'torch' is not a package``. Test nào cần tensor/``nn`` thật phải gọi
+    hàm này ngay sau ``_load_main_module()``.
+    """
+    import sys
+
+    fake = sys.modules.get("torch")
+    if fake is not None and not hasattr(fake, "__path__"):
+        del sys.modules["torch"]
+    for key in [k for k in sys.modules if k.startswith("torch.")]:
+        mod = sys.modules[key]
+        if getattr(mod, "__spec__", None) is None:
+            del sys.modules[key]
+    import torch  # noqa: F401  (nạp bản thật, ghi đè sys.modules)
+
+    return torch
 
 
 def test_build_dataset_config_overrides_the_resolved_dbinfos_path(tmp_path):
@@ -1200,45 +1230,93 @@ def test_read_task_args_falls_back_to_the_code_dataset():
     assert "task_args.txt" in body
 
 
-def test_loss_diagnostics_wraps_every_loss_module():
-    """``install_loss_diagnostics`` phải bọc cả 3 loss của head object.
+def test_loss_diagnostics_works_with_a_real_module_dict():
+    """Chạy THẬT ``install_loss_diagnostics`` trên ``nn.ModuleDict``.
 
-    Kernel v19::
+    Kernel v20 chết ngay khi cài diagnostics:
 
-        terms=[layer_-1_loss_bbox=1.8538, layer_-1_loss_cls=nan,
-               loss_heatmap=1.1974]
+        File "/kaggle/src/script.py", line 1108, in install_loss_diagnostics
+          head = getattr(model, "heads", {}).get("object") if hasattr(model, "heads") else None
+        AttributeError: 'ModuleDict' object has no attribute 'get'
 
-    Chỉ ``loss_cls`` nan. Không bọc ``loss_cls`` thì lượt sau vẫn chỉ biết
-    "nan ở đâu" chứ không biết "vì sao" — lại tốn một vòng GPU 25 phút.
+    ``model.heads`` là ``nn.ModuleDict`` (``bevfusion.py:64``), không có
+    ``.get()``. Test cũ chỉ đọc text bằng AST nên **không bắt được** lỗi này —
+    đó là lý do phải chạy thật.
     """
-    import ast
+    module = _load_main_module()
+    torch = _restore_real_torch()
+    import torch.nn as nn
 
-    text = MAIN.read_text()
-    tree = ast.parse(text)
+    module.__dict__["torch"] = torch
 
-    fn = None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "install_loss_diagnostics":
-            fn = node
-    assert fn is not None, "không thấy install_loss_diagnostics()"
-    body = ast.get_source_segment(text, fn) or ""
+    class _FakeLoss(nn.Module):
+        def __init__(self, out):
+            super().__init__()
+            self.out = out
 
-    for attr in ("loss_cls", "loss_heatmap", "loss_bbox"):
-        assert attr in body, f"diagnostics không bọc {attr}"
+        def forward(self, pred, target=None, weight=None, **kw):
+            return torch.tensor(float(self.out), device=pred.device)
 
-    # Phải đo đúng đại lượng phân biệt (a) fp16 tràn sigmoid vs (b) dữ liệu
-    assert "sigmoid" in body, "phải đo sigmoid của input (nghi phạm fp16 tràn)"
-    assert "half()" in body, "phải cast fp16 để thấy đúng cái autocast làm"
-    assert "input_max" in body, "phải log input_max để so với ngưỡng tràn"
+    class _FakeHead(nn.Module):
+        def __init__(self, out_cls, out_heat, out_bbox):
+            super().__init__()
+            self.loss_cls = _FakeLoss(out_cls)
+            self.loss_heatmap = _FakeLoss(out_heat)
+            self.loss_bbox = _FakeLoss(out_bbox)
 
-    # Và phải được cài trong train()
-    train_fn = next(
-        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "train"
-    )
-    train_body = ast.get_source_segment(text, train_fn) or ""
-    assert "install_loss_diagnostics(model" in train_body, (
-        "train() phải gọi install_loss_diagnostics(model, log)"
-    )
+    class _FakeModel(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.heads = nn.ModuleDict({"object": _FakeHead(float("nan"), 1.0, 1.0)})
+
+    lines = []
+    model = _FakeModel()
+
+    # Phải KHÔNG ném AttributeError (đó chính là lỗi v20).
+    module.install_loss_diagnostics(model, lines.append)
+
+    # Và phải log được input khi output nan.
+    head = model.heads["object"]
+    logits = torch.tensor([[0.0, 11.5, -3.0]])  # 11.5 > ngưỡng tràn fp16
+    head.loss_cls(logits, torch.tensor([0.0, 1.0, 0.0]))
+
+    joined = "\n".join(lines)
+    assert "AB_LOSS_NAN" in joined, f"không log gì khi loss nan: {lines}"
+    assert "fn=loss_cls" in joined, joined
+    assert "input_max=11.5" in joined, joined
+    # sigmoid(11.5) = 0.99999... -> fp16 làm tròn thành đúng 1.0
+    assert "sigmoid_fp16_eq1=" in joined, joined
+
+
+def test_loss_diagnostics_is_quiet_when_losses_are_finite():
+    """Loss hữu hạn thì không log gì — tránh ngập log 2000 bước."""
+    module = _load_main_module()
+    torch = _restore_real_torch()
+    import torch.nn as nn
+
+    module.__dict__["torch"] = torch
+
+    class _Loss(nn.Module):
+        def forward(self, pred, target=None, weight=None, **kw):
+            return torch.tensor(1.5)
+
+    class _Head(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.loss_cls = _Loss()
+            self.loss_heatmap = _Loss()
+            self.loss_bbox = _Loss()
+
+    class _Model(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.heads = nn.ModuleDict({"object": _Head()})
+
+    lines = []
+    model = _Model()
+    module.install_loss_diagnostics(model, lines.append)
+    model.heads["object"].loss_cls(torch.zeros(3, 4))
+    assert lines == [], f"không được log khi loss hữu hạn: {lines}"
 
 
 def test_smoke_does_not_write_a_checkpoint():
