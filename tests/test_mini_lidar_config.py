@@ -136,46 +136,64 @@ def test_object_paste_is_kept_with_its_stop_epoch(cfg):
     assert paste["db_sampler"]["info_path"].endswith("nuscenes_dbinfos_train.pkl")
 
 
-def test_collect3d_never_puts_a_string_into_meta_keys(cfg):
-    """``meta_keys`` phải toàn số; ``location`` là chuỗi nên thuộc ``meta_lis_keys``.
+def test_collect3d_meta_keys_are_all_at_least_2d(cfg):
+    """Mọi key trong ``meta_keys`` phải ndim >= 2.
 
-    ``Collect3D.__call__`` (``mit/bevfusion/mmdet3d/datasets/pipelines/
-    formating.py:188-194``) gọi ``to_tensor(np.array(results[key]))`` cho **mọi**
-    key trong ``meta_keys``. ``location`` là ``np.array("singapore-onenorth")``,
-    dtype ``<U18`` ⇒ nổ ngay batch đầu:
+    Hai lỗi liên tiếp cùng một chỗ (kernel v12, v13 — 2026-12-01):
 
-        TypeError: can't convert np.ndarray of type numpy.str_. The only
-        supported types are: float64, float32, float16, complex64, complex128,
-        int64, int32, int16, int8, uint8, and bool.
+    v12  ``location`` là chuỗi ``"singapore-onenorth"`` (dtype ``<U18``).
+         ``Collect3D.__call__`` (``formating.py:190-194``) làm
+         ``to_tensor(np.array(results[key]))`` cho mọi key trong ``meta_keys``
+         ⇒ ``TypeError: can't convert np.ndarray of type numpy.str_``.
 
-    Đây đúng lỗi kernel v12 (2026-12-01), sau khi ``ObjectPaste`` đã qua.
-    ``meta_lis_keys`` thì đi qua ``DC(metas, cpu_only=True)`` (dòng 201), không
-    qua tensor.
+    v13  ``timestamp`` là scalar (dtype ``int64``, shape ``()``) ⇒ ndim = 0, mà
+         ``mmcv/parallel/collate.py:40`` có
+         ``assert ndim > batch[i].pad_dims`` (``pad_dims=1``) ⇒
+         ``AssertionError`` không message, chết ở ``collate_fn`` **sau** khi cả
+         13 bước pipeline đã chạy xong.
+
+    Vendor chỉ đặt key ma trận ở ``meta_keys`` (``camera_intrinsics``,
+    ``lidar2ego``, ``lidar_aug_matrix``, ...) và đẩy mọi key chuỗi/scalar sang
+    ``meta_lis_keys`` — nhánh đó đi qua ``DC(metas, cpu_only=True)``
+    (``formating.py:201``), không qua tensor, không qua collate assert.
     """
-    known_strings = {"location", "filename", "token", "box_mode_3d", "box_type_3d"}
+    # Key mà infos thật cung cấp, kèm ndim đo được.
+    #   timestamp       int64, shape ()       -> ndim 0 KHÔNG hợp lệ
+    #   location        <U18, shape ()        -> ndim 0, lại là chuỗi
+    #   lidar2ego       không có trong infos  -> bị `if key in results` bỏ qua
+    #   ego2global      không có trong infos
+    #   lidar_aug_matrix không có trong infos
+    ndim_in_infos = {"timestamp": 0, "location": 0}
 
     for split, steps in (("train", cfg["train_pipeline"]),
                          ("test", cfg["test_pipeline"])):
         for i, step in enumerate(steps):
             if step.get("type") != "Collect3D":
                 continue
-            meta_keys = set(step.get("meta_keys") or [])
-            overlap = meta_keys & known_strings
-            assert not overlap, (
-                f"{split}_pipeline[{i}] Collect3D.meta_keys chứa key chuỗi {overlap} "
-                f"⇒ to_tensor() sẽ nổ"
-            )
+            for key in step.get("meta_keys") or []:
+                ndim = ndim_in_infos.get(key)
+                assert ndim is None or ndim >= 2, (
+                    f"{split}_pipeline[{i}] Collect3D.meta_keys chứa '{key}' "
+                    f"(ndim={ndim} trong infos thật) — collate assert "
+                    f"`ndim > pad_dims` sẽ nổ"
+                )
 
 
-def test_location_is_collected_as_a_meta_list_key(cfg):
-    """``location`` phải có mặt ở ``meta_lis_keys`` để còn mang sang eval."""
+def test_meta_list_keys_carry_token_for_the_plume_lookup(cfg):
+    """``location``/``timestamp``/``token`` phải ở ``meta_lis_keys``.
+
+    ``token`` không phải để hiển thị: ``tokens_in_batch()``
+    (``kaggle/train_nuscenes/main.py:893``) đọc nó để tra
+    ``cache.get(token)`` cho arm B. Thiếu ``token`` thì ``injected`` rỗng,
+    ``plume_points`` về 0 — arm B vẫn chạy nhưng mất bằng chứng plume được bơm.
+    """
     for split, steps in (("train", cfg["train_pipeline"]),
                          ("test", cfg["test_pipeline"])):
         collect = [s for s in steps if s.get("type") == "Collect3D"]
         assert len(collect) == 1, f"{split}: kỳ vọng đúng 1 Collect3D"
-        assert "location" in (collect[0].get("meta_lis_keys") or []), (
-            f"{split}: Collect3D.meta_lis_keys thiếu 'location'"
-        )
+        lis = collect[0].get("meta_lis_keys") or []
+        for key in ("location", "timestamp", "token"):
+            assert key in lis, f"{split}: Collect3D.meta_lis_keys thiếu '{key}'"
 
 
 def test_existing_leaves_still_load():

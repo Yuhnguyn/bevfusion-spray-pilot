@@ -141,28 +141,38 @@ train_pipeline:
       - points
       - gt_bboxes_3d
       - gt_labels_3d
-    meta_keys:
-      - lidar2ego
-      - ego2global
-      - lidar_aug_matrix
-      - timestamp
-    # `location` KHÔNG được nằm trong `meta_keys`. `Collect3D.__call__`
-    # (`formating.py:188-194`) làm `to_tensor(np.array(results[key]))` cho mọi
-    # key trong `meta_keys`, mà `location` là chuỗi (`"singapore-onenorth"`,
-    # dtype `<U18`) ⇒ nổ ngay batch đầu:
+    # `meta_keys` phải là **ma trận** (ndim ≥ 2). Hai lỗi liên tiếp vì đặt nhầm
+    # chỗ (kernel v12, v13 — 2026-12-01):
     #
-    #   TypeError: can't convert np.ndarray of type numpy.str_. The only
-    #   supported types are: float64, float32, ... and bool.
+    #   v12  location là chuỗi ⇒ Collect3D.__call__ (formating.py:190-194) làm
+    #        to_tensor(np.array("singapore-onenorth")) rồi torch.from_numpy
+    #        TypeError: can't convert np.ndarray of type numpy.str_
     #
-    # `meta_lis_keys` thì đi qua `DC(metas, cpu_only=True)` (dòng 201), không
-    # qua tensor, nên chuỗi đặt ở đó mới đúng — vendor cũng để `filename`,
-    # `box_mode_3d`, `token` ở `meta_lis_keys` vì cùng lý do.
+    #   v13  timestamp là scalar (dtype int64, shape ()) ⇒ ndim = 0, mà
+    #        mmcv/parallel/collate.py:40  assert ndim > batch[i].pad_dims
+    #        (pad_dims=1) ⇒ AssertionError không message, chết ở collate_fn
+    #        SAU khi cả 13 bước pipeline đã chạy xong
     #
-    # Đo 2026-12-01 (kernel v12): trong 5 key cũ, chỉ `timestamp` (int64) và
-    # `location` (chuỗi) có trong infos; ba key `lidar2ego`/`ego2global`/
-    # `lidar_aug_matrix` không có nên bị bỏ qua ở `if key in results`.
+    # Vendor chỉ đặt key ma trận ở `meta_keys` (camera_intrinsics, camera2ego,
+    # lidar2ego, lidar2camera, lidar2image, img_aug_matrix, lidar_aug_matrix —
+    # `nuscenes/default.yaml:178-185, 251-258`), và đẩy mọi key chuỗi/scalar
+    # (`filename`, `token`, `box_mode_3d`, `timestamp`, ...) sang `meta_lis_keys`
+    # — nhánh đó đi qua `DC(metas, cpu_only=True)` (formating.py:201), không qua
+    # tensor, không qua collate assert.
+    #
+    # Đo trong infos thật: `lidar2ego` / `ego2global` / `lidar_aug_matrix`
+    # KHÔNG tồn tại ở cấp info (bị `if key in results` bỏ qua) — chúng do
+    # pipeline tự sinh khi có bước camera. Nên `meta_keys` bỏ hẳn: mọi key còn
+    # lại đều là chuỗi/scalar. Không có `meta_keys` thì `Collect3D` dùng mặc
+    # định của nó (bốn key ma trận), và cả bốn đều không có trong results.
     meta_lis_keys:
       - location
+      - timestamp
+      # `token` phải có mặt: `tokens_in_batch()` ở `kaggle/train_nuscenes/
+      # main.py:893` đọc `item["token"]` để tra `cache.get(token)` cho arm B.
+      # Thiếu nó thì `injected` rỗng và bộ đếm `plume_points` về 0 — arm B
+      # vẫn chạy nhưng ta mất khả năng chứng minh plume có được bơm.
+      - token
 
 # Pipeline test cũng phải bỏ ảnh + map: `data.val.pipeline: ${test_pipeline}`
 # trỏ vào đây, không thì eval lấy bản gốc và chết y như train.
@@ -194,11 +204,10 @@ test_pipeline:
     type: Collect3D
     keys:
       - points
-    meta_keys:
-      - lidar2ego
-      - ego2global
-      - timestamp
-    # Xem ghi chú dài ở `train_pipeline` phía trên: `location` là chuỗi nên
-    # phải ở `meta_lis_keys`, không được ở `meta_keys`.
+    # Cùng lý do như `train_pipeline`: `timestamp` là scalar (ndim 0) nên
+    # không được ở `meta_keys` — `mmcv/parallel/collate.py:40` assert
+    # `ndim > pad_dims`. Xem ghi chú dài ở `train_pipeline`.
     meta_lis_keys:
       - location
+      - timestamp
+      - token
