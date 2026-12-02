@@ -1142,26 +1142,56 @@ def install_loss_diagnostics(model, log_fn):
                 budget["left"] -= 1
 
                 pred = args[0] if args else kwargs.get("pred")
+                target = args[1] if len(args) > 1 else kwargs.get("target")
+                weight = args[2] if len(args) > 2 else kwargs.get("weight")
+                avg_factor = kwargs.get("avg_factor")
                 parts = []
                 if isinstance(pred, torch.Tensor):
                     raw = pred.detach().float()
+                    parts.append("pred_shape=%s" % (tuple(pred.shape),))
                     parts.append(
-                        "input_min=%.6g input_max=%.6g input_nonfinite=%d"
+                        "pred_min=%.6g pred_max=%.6g pred_nonfinite=%d"
                         % (float(raw.min()), float(raw.max()),
                            int((~torch.isfinite(raw)).sum()))
                     )
                     sig = raw.sigmoid()
-                    parts.append("sigmoid_max=%.8f" % float(sig.max()))
-                    parts.append("sigmoid_eq1=%d/%d"
-                                 % (int((sig >= 1.0 - 1e-7).sum()), sig.numel()))
-                    # fp16 hoá sigmoid để thấy đúng cái mà autocast làm
                     sig16 = sig.half().float()
                     parts.append("sigmoid_fp16_eq1=%d/%d"
                                  % (int((sig16 >= 1.0).sum()), sig16.numel()))
-                if len(args) > 1 and isinstance(args[1], torch.Tensor):
-                    tgt = args[1].detach().float()
-                    parts.append("target_pos=%d/%d" % (int((tgt > 0).sum()), tgt.numel()))
+                if isinstance(target, torch.Tensor):
+                    tg = target.detach().float()
+                    parts.append("target_shape=%s" % (tuple(target.shape),))
+                    parts.append(
+                        "target_min=%.6g target_max=%.6g target_nonfinite=%d"
+                        % (float(tg.min()), float(tg.max()),
+                           int((~torch.isfinite(tg)).sum()))
+                    )
+                if isinstance(weight, torch.Tensor):
+                    wt = weight.detach().float()
+                    parts.append("weight_min=%.6g weight_max=%.6g"
+                                 % (float(wt.min()), float(wt.max())))
+                parts.append("avg_factor=%r" % (avg_factor,))
                 log_fn("AB_LOSS_NAN fn=%s out=%r %s" % (name, float(out), " ".join(parts)))
+
+                # PHEP DO QUYET DINH: chay lai DUNG loss do o float32, ngoai
+                # autocast, tren CUNG tensor.
+                #   fp32 huu han  => loi la PRECISION (fp16/autocast)
+                #   fp32 van nan  => loi la DU LIEU/LOGIC, khong lien quan AMP
+                try:
+                    with torch.cuda.amp.autocast(enabled=False):
+                        arguments = [a.float() if isinstance(a, torch.Tensor) else a
+                                     for a in args]
+                        kwargs32 = {
+                            k: (v.float() if isinstance(v, torch.Tensor) else v)
+                            for k, v in kwargs.items()
+                        }
+                        reference = orig(*arguments, **kwargs32)
+                    verdict = "FINITE" if bool(torch.isfinite(reference).all()) else "NAN"
+                    log_fn("AB_LOSS_NAN_RETRY fn=%s fp32=%r verdict=%s"
+                           % (name, float(reference), verdict))
+                except Exception as exc:  # noqa: BLE001 — chan doan, khong duoc chet
+                    log_fn("AB_LOSS_NAN_RETRY fn=%s error=%s: %s"
+                           % (name, type(exc).__name__, exc))
                 return out
 
             return forward

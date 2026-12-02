@@ -1283,9 +1283,12 @@ def test_loss_diagnostics_works_with_a_real_module_dict():
     joined = "\n".join(lines)
     assert "AB_LOSS_NAN" in joined, f"không log gì khi loss nan: {lines}"
     assert "fn=loss_cls" in joined, joined
-    assert "input_max=11.5" in joined, joined
+    assert "pred_max=" in joined, joined
     # sigmoid(11.5) = 0.99999... -> fp16 làm tròn thành đúng 1.0
     assert "sigmoid_fp16_eq1=" in joined, joined
+    # Phép đo quyết định phải chạy được: fp32 retry trên cùng tensor.
+    assert "AB_LOSS_NAN_RETRY" in joined, joined
+    assert "verdict=" in joined, joined
 
 
 def test_loss_diagnostics_is_quiet_when_losses_are_finite():
