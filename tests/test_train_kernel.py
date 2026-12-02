@@ -867,6 +867,70 @@ def test_smoke_flag_exists_and_runs_two_iterations():
     assert "AB_SMOKE begin" in text, "thiếu marker bắt đầu"
 
 
+def test_point_counts_walks_nested_lists_from_the_real_collate():
+    """``point_counts`` phải duyệt được cấu trúc LỒNG mà ``collate_fn`` sinh ra.
+
+    Đo 2026-12-02 (kernel v14). Lỗi thật:
+
+        File "/kaggle/src/script.py", line 1052, in train
+          counts = point_counts(batch["points"])
+        File "/kaggle/src/script.py", line 911, in point_counts
+          counts.append(int(tensor.shape[-2]))
+        AttributeError: 'list' object has no attribute 'shape'
+
+    Bản cũ bóc đúng **một** tầng (``getattr(item, "tensor", item)``) nên chỉ
+    chạy được với batch synthetic của ``--smoke``, không chạy với dataloader
+    thật: ``mmcv.parallel.collate`` bọc mỗi mẫu thành ``DC`` rồi gom tiếp
+    thành list lồng.
+
+    Test dựng đúng cấu trúc đó: ``[[DC(tensor)], DC(tensor)]`` — một tầng
+    list thừa, để bản cũ chắc chắn nổ.
+    """
+    import types
+
+    class _FakeTensor:
+        def __init__(self, shape):
+            self.shape = shape
+
+        def dim(self):
+            return len(self.shape)
+
+        def __len__(self):
+            return self.shape[0]
+
+    module = _load_main_module()
+
+    # Chèn torch giả để isinstance(node, torch.Tensor) đúng.
+    fake_torch = types.ModuleType("torch")
+    fake_torch.Tensor = _FakeTensor
+    real_torch = getattr(module, "torch", None)
+    module.__dict__.setdefault("torch", fake_torch)
+
+    class _DC:
+        def __init__(self, data):
+            self.data = data
+
+    # (N=40000, C=5) sau stack; và (N=38123, C=5) cho mẫu thứ hai.
+    batch_points = [[_DC(_FakeTensor((40000, 5)))], _DC(_FakeTensor((38123, 5)))]
+
+    import builtins
+
+    original_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "torch":
+            return fake_torch
+        return original_import(name, *args, **kwargs)
+
+    builtins.__import__ = fake_import
+    try:
+        counts = module.point_counts(batch_points)
+    finally:
+        builtins.__import__ = original_import
+
+    assert counts == [40000, 38123], counts
+
+
 def test_smoke_does_not_write_a_checkpoint():
     """Smoke thoát TRƯỚC ``torch.save`` — không được ghi đè checkpoint thật."""
     import ast

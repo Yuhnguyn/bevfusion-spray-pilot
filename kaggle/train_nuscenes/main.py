@@ -899,16 +899,35 @@ def _unwrap(value):
 
 
 def point_counts(points):
-    """Số điểm từng mẫu, chịu được DataContainer / list tensor / tensor stack."""
+    """Số điểm từng mẫu, chịu được DataContainer / list lồng / tensor stack.
+
+    Đo 2026-12-02 (kernel v14): sau ``collate_fn``, ``batch["points"]`` không
+    phải ``list[tensor]`` mà là **list lồng** — ``mmcv.parallel.collate`` bọc
+    mỗi mẫu thành ``DC`` rồi gom tiếp, nên duyệt một tầng là chưa đủ:
+
+        AttributeError: 'list' object has no attribute 'shape'
+          main.py:911  counts.append(int(tensor.shape[-2]))
+
+    Bản cũ chỉ bóc một tầng (``getattr(item, "tensor", item)`` rồi
+    ``_unwrap``), đủ cho ``--smoke`` chạy synthetic nhưng không đủ cho
+    dataloader thật. Duyệt đệ quy tới khi gặp tensor.
+    """
     import torch
 
-    points = _unwrap(points)
-    if isinstance(points, torch.Tensor):
-        return [int(points.shape[-2])]
     counts = []
-    for item in points:
-        tensor = _unwrap(getattr(item, "tensor", item))
-        counts.append(int(tensor.shape[-2]))
+
+    def walk(node):
+        node = getattr(node, "tensor", node)
+        node = getattr(node, "data", node)
+        if isinstance(node, torch.Tensor):
+            # ``(..., N, C)`` sau stack: số điểm là chiều áp chót.
+            counts.append(int(node.shape[-2]) if node.dim() >= 2 else int(node.shape[0]))
+            return
+        if isinstance(node, (list, tuple)):
+            for child in node:
+                walk(child)
+
+    walk(points)
     return counts
 
 
