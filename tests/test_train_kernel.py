@@ -860,8 +860,11 @@ def test_smoke_flag_exists_and_runs_two_iterations():
 
     text = ast.get_source_segment(MAIN.read_text(), train_fn)
     assert "args.smoke" in text, "train() không đọc args.smoke"
-    assert "total_iters = 2 if args.smoke else" in text, (
-        "smoke phải giới hạn 2 iteration"
+    # Số iteration của smoke KHÔNG còn cố định 2: kernel v18 chạy 32 bước hữu
+    # hạn rồi mới nan ở bước 33, nên smoke 2 bước luôn lọt lớp lỗi đó. Giờ là
+    # hằng SMOKE_ITERS (xem test_smoke_runs_enough_iters_to_expose_late_nan).
+    assert "SMOKE_ITERS if args.smoke else" in text, (
+        "smoke phải giới hạn bằng SMOKE_ITERS"
     )
     assert "AB_SMOKE_OK" in text, "thiếu marker AB_SMOKE_OK"
     assert "AB_SMOKE begin" in text, "thiếu marker bắt đầu"
@@ -1126,6 +1129,75 @@ def test_boot_forwards_experiment_flags_to_the_reexec_child():
             f"boot() không chuyển '{flag}' sang tiến trình con ⇒ cờ này mất "
             f"tác dụng (apply_task_args bị chặn bởi `--stage` trong sys.argv)"
         )
+
+
+def test_smoke_runs_enough_iters_to_expose_late_nan():
+    """``--smoke`` phải chạy >32 bước — nan của v18 xuất hiện ở bước 33.
+
+    v18: 32 bước hữu hạn (loss 5,639726 ở bước 1) rồi ``loss=nan`` ở bước 33.
+    Nếu smoke chỉ chạy 2 bước thì lớp lỗi "gradient tràn sau ~30 bước" luôn
+    lọt qua — đúng như 4 lượt kernel vừa rồi lọt.
+    """
+    import re
+
+    text = MAIN.read_text()
+    m = re.search(r"SMOKE_ITERS\s*=\s*(\d+)", text)
+    assert m, "không thấy hằng SMOKE_ITERS"
+    iters = int(m.group(1))
+    assert iters > 32, (
+        f"SMOKE_ITERS={iters} ≤ 32 — không vượt được điểm nan đã quan sát ở "
+        f"bước 33 của kernel v18"
+    )
+    assert iters <= 200, f"SMOKE_ITERS={iters} quá lớn, smoke phải rẻ"
+
+
+def test_non_finite_failure_prints_every_loss_term():
+    """Khi loss nan, phải in TỪNG term để lượt sau khỏi đoán.
+
+    Chỉ báo ``loss=nan`` (v18) không nói được term nào hỏng. Bản mới in
+    ``terms=[loss_heatmap=nan, loss_bbox=...]`` để phân biệt:
+      (a) một term riêng lẻ nan (vd heatmap không có positive box)
+      (b) mọi term hữu hạn nhưng tổng nan (không xảy ra về mặt toán, nhưng
+          gặp thì biết ngay là do cộng dồn)
+    """
+    text = MAIN.read_text()
+    assert "terms=[" in text, "AB_FAILED non_finite phải in danh sách term"
+    assert "AB_FAILED non_finite step=%d loss=%r terms=[" in text
+
+
+def test_read_task_args_falls_back_to_the_code_dataset():
+    """``task_args.txt`` không nằm cạnh ``main.py`` trên Kaggle.
+
+    Kaggle **chỉ** upload ``code_file`` (``main.py``) vào ``/kaggle/src/``.
+    ``task_args.txt`` có trong repo và trong dataset
+    ``bevfusion-spray-pilot-code`` nhưng KHÔNG ở ``KERNEL_DIR`` — nên
+    ``TASK_ARGS.read_text()`` ném ``FileNotFoundError`` và mọi cờ trong file
+    mất tác dụng.
+
+    Đây là lý do kernel v17/v18 chạy 2000 bước (và 33 bước rồi nan) dù
+    ``task_args.txt`` có ``--smoke``.
+    """
+    import re
+
+    text = MAIN.read_text()
+
+    # read_task_args phải quét /kaggle/input chứ không chỉ đọc một đường dẫn.
+    fn = None
+    import ast
+
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "read_task_args":
+            fn = node
+    assert fn is not None, "không thấy read_task_args()"
+
+    body = ast.get_source_segment(text, fn) or ""
+    assert "/kaggle/input" in body, (
+        "read_task_args phải quét /kaggle/input — task_args.txt không nằm "
+        "cạnh main.py trên Kaggle"
+    )
+    assert "glob" in body, "phải glob nhiều độ sâu như load_bootstrap()"
+    assert "task_args.txt" in body
 
 
 def test_smoke_does_not_write_a_checkpoint():

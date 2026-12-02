@@ -96,10 +96,34 @@ def read_task_args(path=TASK_ARGS):
 
     Kaggle khởi động script kernel **không có argv**, và script kernel không
     đặt được biến môi trường, nên cây source được push là kênh duy nhất.
+
+    NHƯNG Kaggle **chỉ** upload ``code_file`` (``main.py``) vào ``/kaggle/src/``
+    — ``task_args.txt`` đi cùng thư mục trong repo nhưng không được push, y hệt
+    ``bootstrap.py``. Đã nổ thật ở kernel v17/v18: ``--smoke`` trong file
+    không bao giờ tới được vòng train, nên ``--smoke`` chạy 33 bước rồi chết
+    ``loss=nan`` thay vì dừng ở bước 2.
+
+    ``task_args.txt`` **có** trong dataset ``bevfusion-spray-pilot-code``
+    (``kaggle/train_nuscenes/task_args.txt``), nên quét ``/kaggle/input`` với
+    nhiều độ sâu như ``load_bootstrap`` đã làm.
     """
-    try:
-        text = pathlib.Path(path).read_text(encoding="utf-8")
-    except FileNotFoundError:
+    candidates = [pathlib.Path(path)]
+    for depth in range(1, 7):
+        for layout in (
+            ["kaggle", "train_nuscenes", "task_args.txt"],
+            ["repo", "kaggle", "train_nuscenes", "task_args.txt"],
+        ):
+            pattern = "/".join(["*"] * depth + layout)
+            candidates += sorted(pathlib.Path("/kaggle/input").glob(pattern))
+
+    text = None
+    for candidate in candidates:
+        try:
+            text = candidate.read_text(encoding="utf-8")
+            break
+        except (FileNotFoundError, NotADirectoryError, OSError):
+            continue
+    if text is None:
         return []
     tokens = []
     for line in text.splitlines():
@@ -1087,7 +1111,13 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
     # rồi không đi hết — dataloader → transform → model forward → loss →
     # backward → clip → optimizer.step. Lỗi ``np.asarray(BasePoints)`` chỉ lộ ra
     # ở đây, không lộ ở ``--dry-run`` (chỉ forward, không backward).
-    total_iters = 2 if args.smoke else spec["max_iters"]
+    # ``--smoke``: 2 iteration đủ để đi hết đường ống (dataloader → transform →
+    # forward → loss → backward → clip → optimizer.step), nhưng KHÔNG đủ để lộ
+    # nan: kernel v18 chạy 32 bước hữu hạn rồi mới nổ ``loss=nan`` ở bước 33.
+    # Với 2 bước, một lỗi kiểu "gradient tràn sau ~30 bước" sẽ luôn đi qua.
+    # Đặt 40 để vượt ngưỡng đã quan sát, vẫn rẻ (2,05 s/bước ⇒ ~82 s).
+    SMOKE_ITERS = 40
+    total_iters = SMOKE_ITERS if args.smoke else spec["max_iters"]
     if args.smoke:
         log(
             "AB_SMOKE begin iters=%d arm=%s batch=%d — sẽ thoát, KHÔNG lưu checkpoint"
@@ -1191,7 +1221,32 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
             )
         loss = sum(terms)
         if not torch.isfinite(loss):
-            raise SystemExit("AB_FAILED non_finite step=%d loss=%r" % (step + 1, float(loss)))
+            # Kernel v18: ``AB_FAILED non_finite step=33 loss=nan``. 32 bước đầu
+            # chạy bình thường (loss 5,64 → giảm), nên đây là nan PHÁT SINH
+            # trong forward/backward chứ không phải dữ liệu hỏng từ đầu.
+            #
+            # Đã kiểm trên artifact thật và loại trừ:
+            #   - infos: 323/323 frame đều có box trong point_cloud_range
+            #     (min 4, p50 23, max 152), 0 box suy biến/không hữu hạn
+            #   - dbinfos: 14 024 box, 0 box dim<=0 hoặc không hữu hạn
+            #
+            # Còn lại hai nghi phạm cần log mới phân biệt được:
+            #   (a) một term riêng lẻ thành nan/inf (vd heatmap loss khi một
+            #       class không có box dương nào trong batch)
+            #   (b) gradient nổ dù loss hữu hạn ⇒ AMP scaler phải bỏ bước
+            #
+            # In từng term + grad_norm để lượt sau đọc log là biết ngay, không
+            # phải đoán thêm một vòng GPU nữa.
+            detail = ", ".join(
+                "%s=%r" % (name, float(value)) for name, value in zip(
+                    sorted(losses), [float(v) for v in terms]
+                )
+            )
+            raise SystemExit(
+                "AB_FAILED non_finite step=%d loss=%r terms=[%s] — 32 bước đầu "
+                "hữu hạn, nên nan phát sinh trong batch này chứ không phải dữ "
+                "liệu hỏng" % (step + 1, float(loss), detail)
+            )
 
         # AMP — kernel v16 chết vì CUDA OOM ở đúng dòng này:
         #
@@ -1223,7 +1278,12 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
         torch.cuda.synchronize()
         done += 1
 
-        if (step + 1) % args.log_every == 0 or step == 0:
+        if (step + 1) % args.log_every == 0 or step == 0 or step < 40:
+            # 40 bước đầu log MỌI bước: kernel v18 chết ở bước 33 với loss=nan,
+            # mà ``--log-every 50`` nghĩa là log chỉ có bước 1. Không thấy được
+            # loss tiến hoá ra sao trước khi nổ (5,64 → giảm đều → nan đột ngột,
+            # hay tăng dần rồi tràn). Đây là dữ liệu để chẩn đoán, không phải
+            # để trang trí — 40 dòng log rẻ hơn một vòng GPU 25 phút.
             log(
                 "AB_STEP arm=%s i=%d loss=%.6f n_points_min=%d n_points_max=%d "
                 "n_points_sum=%d s=%.4f"
