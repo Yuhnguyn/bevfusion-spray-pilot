@@ -1030,6 +1030,47 @@ def test_training_uses_amp_because_config_declares_fp16():
     assert "--no-amp" in text, "thiếu cờ --no-amp để tắt AMP khi cần"
 
 
+def test_plume_guard_is_cumulative_not_per_batch():
+    """Guard plume phải tích luỹ — guard theo batch đã nổ ở kernel v17.
+
+    Với ``AB_POWER plume_frames=143/323``, tỉ lệ frame RỖNG là 180/323 = 55,7 %.
+    Batch 4 nên:
+
+        P(cả 4 frame đều rỗng) = 0,557 ^ 4 = 0,096  (9,6 %)
+
+    tức cứ ~10 batch lại có một batch rỗng hoàn toàn. Guard cũ:
+
+        if empty_in_batch == len(injected):
+            raise SystemExit("AB_FAILED plume_empty step=%d ...")
+
+    nổ ở bước 9 của kernel v17 — đúng xác suất, không phải cache hỏng. Trên
+    chạy thật 2000 bước thì nó chắc chắn nổ, nên guard này vô dụng.
+
+    Guard đúng: đếm TÍCH LUỸ, chỉ fail khi đã xem đủ mẫu mà chưa từng thấy
+    plume — lúc đó mới là đường ống hỏng.
+    """
+    text = MAIN.read_text()
+
+    assert "AB_FAILED plume_empty" not in text, (
+        "guard theo-batch đã bị bỏ — nó nổ 9,6 % số batch và không phát hiện được gì"
+    )
+    assert "plume_frames_total" in text and "plume_frames_hit" in text, (
+        "phải đếm tích luỹ frames_total / frames_hit"
+    )
+    assert "plume_dead" in text, "phải có guard tích luỹ (plume_dead)"
+
+    # Ngưỡng phải đủ lớn để không bắt nhầm giai đoạn đầu.
+    import re
+
+    m = re.search(r"plume_frames_total\s*>=\s*(\d+)", text)
+    assert m, "không thấy ngưỡng `plume_frames_total >= N`"
+    threshold = int(m.group(1))
+    assert threshold >= 40, (
+        f"ngưỡng {threshold} frame quá nhỏ — với tỉ lệ rỗng 55,7 %% thì "
+        f"vẫn có xác suất đáng kể chưa gặp plume nào một cách tình cờ"
+    )
+
+
 def test_smoke_does_not_write_a_checkpoint():
     """Smoke thoát TRƯỚC ``torch.save`` — không được ghi đè checkpoint thật."""
     import ast

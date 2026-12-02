@@ -1080,6 +1080,8 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
     plume_steps = 0
     plume_partial = 0
     plume_points_seen = 0
+    plume_frames_hit = 0
+    plume_frames_total = 0
     for step in range(total_iters):
         try:
             batch = next(iterator)
@@ -1093,19 +1095,32 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
         if args.arm == "B" and cache is not None:
             injected = [int(cache.get(token).shape[0]) for token in tokens]
             # Frame không có plume là **hợp lệ**: Mini phần lớn là đường trống,
-            # không có xe chạy trước trong 50 m nên không có gì để bơm. Chỉ cả
-            # batch rỗng mới chứng minh cache hỏng — lúc đó arm B ≡ arm A thật.
+            # không có xe chạy trước trong 50 m nên không có gì để bơm.
+            #
+            # Guard "cả batch rỗng ⇒ fail" là SAI về mặt xác suất và đã nổ ở
+            # kernel v17 bước 9. Đo được `AB_POWER plume_frames=143/323`
+            # ⇒ 180/323 = 55,7 % frame rỗng, nên
+            #
+            #     P(cả 4 frame trong batch đều rỗng) = 0,557^4 ≈ 9,6 %
+            #
+            # tức cứ ~10 batch lại có một batch rỗng hoàn toàn — chuyện bình
+            # thường của Mini, không phải cache hỏng. Guard đúng phải là guard
+            # TÍCH LUỸ: nếu đã xem đủ nhiều frame mà chưa từng thấy plume nào
+            # thì mới kết luận đường ống hỏng.
             empty_in_batch = sum(1 for value in injected if value == 0)
             plume_steps += 1
-            if empty_in_batch == len(injected):
-                raise SystemExit(
-                    "AB_FAILED plume_empty step=%d tokens=%s plume=%s — every "
-                    "frame in this batch is empty, so arm B equals arm A"
-                    % (step + 1, tokens, injected)
-                )
+            plume_frames_total += len(injected)
+            plume_frames_hit += len(injected) - empty_in_batch
             if empty_in_batch:
                 plume_partial += 1
             plume_points_seen += sum(injected)
+            if plume_frames_total >= 100 and plume_frames_hit == 0:
+                raise SystemExit(
+                    "AB_FAILED plume_dead step=%d frames_total=%d frames_hit=0 — "
+                    "đã xem %d frame mà không frame nào có plume; cache hoặc "
+                    "PlumeCacheTransform hỏng (AB_POWER kỳ vọng ~44%% frame có plume)"
+                    % (step + 1, plume_frames_total, plume_frames_total)
+                )
 
         batch = scatter(batch, [device_index])[0]
         started = time.perf_counter()
@@ -1200,12 +1215,15 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
     if args.smoke:
         log(
             "AB_SMOKE_OK arm=%s iters=%d peak_gb=%.2f plume_steps=%d "
-            "plume_partial=%d plume_points=%d — toàn bộ đường ống chạy được"
+            "plume_frames=%d/%d plume_partial=%d plume_points=%d — "
+            "toàn bộ đường ống chạy được"
             % (
                 args.arm,
                 done,
                 torch.cuda.max_memory_allocated() / float(1 << 30),
                 plume_steps,
+                plume_frames_hit,
+                plume_frames_total,
                 plume_partial,
                 plume_points_seen,
             )
@@ -1227,10 +1245,19 @@ def train(args, spec, cfg, model, loader, arm_cfg, cache, device):
     log("peak_gb=%.2f" % (torch.cuda.max_memory_allocated() / float(1 << 30)))
     if plume_steps:
         log(
-            "AB_PLUME_COVERAGE steps=%d batches_partial=%d ratio=%.3f "
-            "plume_points_total=%d — batches where at least one frame was empty"
-            % (plume_steps, plume_partial, plume_partial / plume_steps,
-               plume_points_seen)
+            "AB_PLUME_COVERAGE steps=%d frames_total=%d frames_hit=%d "
+            "frame_ratio=%.3f batches_partial=%d plume_points_total=%d — "
+            "%d/%d frame thực sự nhận plume (AB_POWER kỳ vọng ~0.44)"
+            % (
+                plume_steps,
+                plume_frames_total,
+                plume_frames_hit,
+                plume_frames_hit / plume_frames_total if plume_frames_total else 0.0,
+                plume_partial,
+                plume_points_seen,
+                plume_frames_hit,
+                plume_frames_total,
+            )
         )
     log(
         "AB_TRAIN_OK arm=%s steps=%d ckpt=%s size=%d"
