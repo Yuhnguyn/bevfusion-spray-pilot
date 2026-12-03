@@ -44,18 +44,24 @@ OUT_PNG = Path("docs/measurements/gen-vs-real-at-50m.png")
 
 
 def aggregate_real(
-    records: list[dict], receding_bags: set[str], itr: int | None = 1
+    records: list[dict],
+    receding_bags: set[str],
+    itr: int | None = 1,
+    lo_m: float = WINDOW_LO_M,
+    hi_m: float = WINDOW_HI_M,
 ) -> dict:
     """Per tốc độ: mean cpf/det + CI95 bootstrap mức bag. Bỏ tốc độ rỗng.
 
     ``itr`` lọc mức nước ``itr_after_water``: mặc định **1** — cùng wfh = 1,0 mm
     với vế sinh và đúng điều kiện eval (gộp 1/3/5 sẽ hạ det/frame thật ⇒ đẩy tỉ
     lệ sinh/thật lên, generator trông tốt hơn thực tế).
+    ``lo_m/hi_m``: cửa sổ cự ly xe (mặc định 45–55 m; truyền 18,38 để tái lập
+    cửa sổ cal của bảng 7b).
     """
     by_speed: dict[float, dict[str, list[float]]] = defaultdict(
         lambda: {"cpf": [], "det": []})
     for r in records:
-        if not (WINDOW_LO_M <= r["car_range"] <= WINDOW_HI_M):
+        if not (lo_m <= r["car_range"] <= hi_m):
             continue
         if r["bag"] not in receding_bags:
             continue
@@ -68,7 +74,7 @@ def aggregate_real(
     frames_by_bag: dict[float, dict[str, list[tuple[float, float]]]] = (
         defaultdict(lambda: defaultdict(list)))
     for r in records:
-        if not (WINDOW_LO_M <= r["car_range"] <= WINDOW_HI_M):
+        if not (lo_m <= r["car_range"] <= hi_m):
             continue
         if r["bag"] not in receding_bags:
             continue
@@ -105,12 +111,16 @@ def aggregate_real(
     return out
 
 
-def aggregate_gen(gen_json: dict) -> dict:
-    """Per tốc độ: mean + CI95 = percentile trên mean từng seed. Bỏ rỗng."""
+def aggregate_gen(gen_json: dict, cpf_key: str = "cpf_1.0") -> dict:
+    """Per tốc độ: mean + CI95 = percentile trên mean từng seed. Bỏ rỗng.
+
+    ``cpf_key`` chọn cột lát: ``cpf_1.0`` (chuẩn A3) hoặc ``cpf_dstep`` (lát
+    đúng slab sinh, đối chiếu bảng 7b).
+    """
     out: dict[float, dict] = {}
     for speed, seeds in gen_json.items():
         seed_means = [
-            (float(np.mean([f["cpf"] for f in frames])) if frames else None,
+            (float(np.mean([f[cpf_key] for f in frames])) if frames else None,
              float(np.mean([f["n_behind"] for f in frames])) if frames else None)
             for frames in seeds.values()
         ]
@@ -130,7 +140,10 @@ def aggregate_gen(gen_json: dict) -> dict:
     return out
 
 
-def make_chart(real: dict, gen: dict, png_path: Path) -> None:
+def make_chart(real: dict, gen: dict, png_path: Path,
+               title: str = "Generator vs spray thật — Crafter @ cự ly 50 m "
+                            "(45–55 m), hộp 20 m sau đuôi",
+               window: tuple[float, float] = (45.0, 55.0)) -> None:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -155,11 +168,11 @@ def make_chart(real: dict, gen: dict, png_path: Path) -> None:
         ax.grid(alpha=0.3)
     axes[0].set_ylabel("cụm/frame (Δ = 1,0 m)")
     axes[1].set_ylabel("det/frame")
-    fig.suptitle("Generator vs spray thật — Crafter @ cự ly 50 m (45–55 m), "
-                 "hộp 20 m sau đuôi")
-    caveat = ("Caveat: (1) mẫu mỏng — thật 25–69 frame/tốc độ, sinh 8 seed; "
-              "(2) DBSCAN 0,7° @50 m ≈ 0,61 m ngang + mật độ điểm ↓ r² → cụm dễ "
-              "gộp (ảnh hưởng đều 2 vế); (3) thật = ego đỗ, xe chạy qua (QĐ14 "
+    fig.suptitle(title)
+    lo_m, hi_m = window
+    caveat = (f"Caveat: (1) mẫu mỏng — cửa sổ {lo_m:.0f}–{hi_m:.0f} m, itr=1; "
+              "(2) DBSCAN 0,7° ở cự ly xa + mật độ điểm ↓ r² → cụm dễ gộp "
+              "(ảnh hưởng đều 2 vế); (3) thật = ego đỗ, xe chạy qua (QĐ14 "
               "tương đương hình học), không phải kịch bản following.")
     fig.text(0.01, 0.01, caveat, fontsize=7, wrap=True)
     fig.tight_layout(rect=(0, 0.06, 1, 1))
@@ -168,14 +181,28 @@ def make_chart(real: dict, gen: dict, png_path: Path) -> None:
 
 
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--window", default="45,55",
+                        help="cửa sổ cự ly xe (m), dạng lo,hi")
+    parser.add_argument("--gen", default=str(GEN_JSON))
+    parser.add_argument("--out-md", default=str(OUT_MD))
+    parser.add_argument("--out-png", default=str(OUT_PNG))
+    parser.add_argument("--title",
+                        default="Generator vs spray thật @ cự ly 50 m — "
+                                "Crafter, 9 tốc độ")
+    args = parser.parse_args()
+    lo_m, hi_m = (float(v) for v in args.window.split(","))
+
     receding_bags = {
         json.loads(line)["bag"]
         for line in open(RECEDING_JSONL)
     }
     records = [json.loads(line) for line in open(REAL_JSONL)]
-    gen_json = json.loads(GEN_JSON.read_text())
+    gen_json = json.loads(Path(args.gen).read_text())
 
-    real = aggregate_real(records, receding_bags)
+    real = aggregate_real(records, receding_bags, lo_m=lo_m, hi_m=hi_m)
     gen = aggregate_gen(gen_json)
     missing_real = [s for s in SPEEDS if float(s) not in real]
     missing_gen = [s for s in SPEEDS if float(s) not in gen]
@@ -183,15 +210,18 @@ def main() -> None:
         print(f"CẢNH BÁO tốc độ thiếu frame — thật: {missing_real}, "
               f"sinh: {missing_gen}")
 
-    make_chart(real, gen, OUT_PNG)
+    make_chart(real, gen, Path(args.out_png), title=args.title,
+               window=(lo_m, hi_m))
 
+    n_frames = [r["n_frames"] for r in real.values()]
+    n_bags = sorted({r["n_bags"] for r in real.values()})
     lines = [
-        "# Generator vs spray thật @ cự ly 50 m — Crafter, 9 tốc độ",
+        f"# {args.title}",
         "",
-        f"Ngày: 2026-12-03 · Cửa sổ: car centre {WINDOW_LO_M:.0f}–"
-        f"{WINDOW_HI_M:.0f} m · itr_after_water = 1 (khớp wfh = 1,0 mm vế "
-        "sinh) · Δ = 1,0 m · hộp 20 m sau đuôi, rộng 3,4 m, cao (0,15; 1,5] m · "
-        "cùng toán tử hai vế (DBSCAN góc 0,7°/minPts 3).",
+        f"Ngày: 2026-12-03 · Cửa sổ: car centre {lo_m:.0f}–{hi_m:.0f} m · "
+        "itr_after_water = 1 (khớp wfh = 1,0 mm vế sinh) · Δ = 1,0 m · "
+        "hộp 20 m sau đuôi, rộng 3,4 m, cao (0,15; 1,5] m · cùng toán tử "
+        "hai vế (DBSCAN góc 0,7°/minPts 3).",
         "",
         "| km/h | cụm/frame thật | cụm/frame sinh | det/frame thật | "
         "det/frame sinh | tỉ lệ cpf sinh/thật | frame thật (bag) |",
@@ -213,12 +243,13 @@ def main() -> None:
         "",
         "## Caveat",
         "",
-        "1. **Mẫu mỏng**: cửa sổ 45–55 m chỉ có 8–24 frame thật/tốc độ "
-        "(3 bag receding itr=1/tốc độ); sinh 8 seed × 2–10 frame/tốc độ ⇒ CI95 "
-        "rộng hơn bảng 18–38 m (9 bag, 25–69 frame).",
-        "2. **Độ phân giải góc**: DBSCAN 0,7° @50 m ≈ 0,61 m ngang (vs 0,24 m "
-        "@20 m) + mật độ điểm giảm theo r² ⇒ cụm dễ gộp/rớt minPts — ảnh "
-        "hưởng **cả hai vế như nhau** (cùng toán tử).",
+        f"1. **Mẫu mỏng**: cửa sổ {lo_m:.0f}–{hi_m:.0f} m chỉ có "
+        f"{min(n_frames)}–{max(n_frames)} frame thật/tốc độ "
+        f"({n_bags[0]} bag receding itr=1/tốc độ); sinh 8 seed/frame ⇒ CI95 "
+        "rộng.",
+        "2. **Độ phân giải góc**: DBSCAN 0,7° ở cự ly xa + mật độ điểm giảm "
+        "theo r² ⇒ cụm dễ gộp/rớt minPts — ảnh hưởng **cả hai vế như nhau** "
+        "(cùng toán tử).",
         "3. **Kịch bản**: thật = ego đỗ, xe chạy qua (plume nhìn từ sau/bên); "
         "sinh = static QĐ14 tương đương hình học (ego đứng yên, xe rời xa).",
         "",
@@ -230,16 +261,20 @@ def main() -> None:
         "  scripts/roadspray_static_plume_box.py --zip <Crafter_static.zip> \\",
         "  --xlsx <meta_data_measurement.xlsx> --meta <meta_data_dataset.json> \\",
         "  --out .scratch/roadspray-cal/tmp/plume_crafter_v7_50m.jsonl",
-        "# vế sinh (~10–30 phút):",
+        "# vế sinh:",
         "CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. /opt/anaconda3/bin/python \\",
-        "  scripts/measure_gen_50m.py",
+        f"  scripts/measure_gen_50m.py --window {lo_m:.0f},{hi_m:.0f} \\",
+        f"  --out {args.gen}",
         "# aggregate + chart:",
         "CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. /opt/anaconda3/bin/python \\",
-        "  scripts/plot_gen_vs_real_50m.py",
+        f"  scripts/plot_gen_vs_real_50m.py --window {lo_m:.0f},{hi_m:.0f} \\",
+        f"  --gen {args.gen} --out-md {args.out_md} --out-png {args.out_png}",
         "```",
     ]
-    OUT_MD.write_text("\n".join(lines) + "\n")
-    print(f"xong -> {OUT_MD} + {OUT_PNG}")
+    out_md = Path(args.out_md)
+    out_md.parent.mkdir(parents=True, exist_ok=True)
+    out_md.write_text("\n".join(lines) + "\n")
+    print(f"xong -> {out_md} + {args.out_png}")
 
 
 if __name__ == "__main__":

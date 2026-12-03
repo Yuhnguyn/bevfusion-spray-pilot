@@ -43,12 +43,20 @@ def test_aggregate_real_itr_filter():
 
 
 def test_aggregate_gen_ci_over_seeds():
-    gen = {"80.0": {f"seed_{k}": [{"cpf": 5.0 + k, "n_behind": 100.0 + k}]
+    gen = {"80.0": {f"seed_{k}": [{"cpf_1.0": 5.0 + k, "n_behind": 100.0 + k}]
                     for k in range(8)}}
     out = aggregate_gen(gen)
     assert out[80.0]["cpf"] == 8.5  # mean của 5..12
     lo, hi = out[80.0]["cpf_ci"]
     assert lo <= 8.5 <= hi
+
+
+def test_aggregate_gen_dstep_column():
+    gen = {"80.0": {f"seed_{k}": [{"cpf_1.0": 10.0, "cpf_dstep": 5.0 + k,
+                                   "n_behind": 100.0}]
+                    for k in range(8)}}
+    out = aggregate_gen(gen, cpf_key="cpf_dstep")
+    assert out[80.0]["cpf"] == 8.5
 
 
 def test_aggregate_gen_skips_empty_speed():

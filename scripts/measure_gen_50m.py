@@ -59,14 +59,19 @@ BACKGROUND_POINTS = 30_000
 OUT_PATH = Path(".scratch/roadspray-cal/tmp/gen_50m.json")
 
 
-def box_metrics_at(detections: np.ndarray, car_x: float) -> tuple[int, list[int]]:
-    """Số điểm trong hộp sau đuôi + kích thước cụm, hộp neo theo ``car_x``.
+def box_metrics_at(
+    detections: np.ndarray,
+    car_x: float,
+    slice_widths: tuple[float, ...] = (SLICE_WIDTH_M,),
+) -> dict:
+    """Điểm trong hộp sau đuôi + kích thước cụm theo TỪNG bề dày lát.
 
-    Y hệt `static_slice_cluster_sizes` nhưng `depth = (car_x − nửa dài hộp) − x`
-    thay vì neo cứng `BOX_CENTRE_X_M`.
+    Hộp neo theo ``car_x``; mỗi width cho một cột cpf (lát dày hơn gộp mạnh
+    hơn — DBSCAN không có chiều cự ly). Trả ``{"n_behind": int, "cpf":
+    {str(width): int}}``.
     """
     if detections.shape[0] == 0:
-        return 0, []
+        return {"n_behind": 0, "cpf": {str(w): 0 for w in slice_widths}}
     pos = detections[:, :3].astype(np.float64)
     x, y, z = pos[:, 0], pos[:, 1], pos[:, 2]
     depth = (car_x - VEHICLE_BOX_LENGTH_M / 2.0) - x
@@ -78,24 +83,33 @@ def box_metrics_at(detections: np.ndarray, car_x: float) -> tuple[int, list[int]
     )
     behind = base & (depth >= 0.0) & (depth <= BOX_LENGTH_M)
     n_behind = int(behind.sum())
+    cpf: dict[str, int] = {str(w): 0 for w in slice_widths}
     if n_behind < MIN_PTS:
-        return n_behind, []
+        return {"n_behind": n_behind, "cpf": cpf}
     points = pos[behind]
-    capsules = np.floor(depth[behind] / SLICE_WIDTH_M).astype(np.int64)
-    sizes: list[int] = []
-    for capsule in np.unique(capsules):
-        members = points[capsules == capsule]
-        if members.shape[0] < MIN_PTS:
-            continue
-        labels = cluster_angular(members, eps_deg=ANGULAR_EPS_DEG,
-                                 min_pts=MIN_PTS)
-        for label in np.unique(labels[labels >= 0]):
-            sizes.append(int((labels == label).sum()))
-    return n_behind, sizes
+    depths = depth[behind]
+    for width in slice_widths:
+        count = 0
+        capsules = np.floor(depths / width).astype(np.int64)
+        for capsule in np.unique(capsules):
+            members = points[capsules == capsule]
+            if members.shape[0] < MIN_PTS:
+                continue
+            labels = cluster_angular(members, eps_deg=ANGULAR_EPS_DEG,
+                                     min_pts=MIN_PTS)
+            count += int(np.unique(labels[labels >= 0]).size)
+        cpf[str(width)] = count
+    return {"n_behind": n_behind, "cpf": cpf}
 
 
-def measure_speed_window(speed_kmh: float, seed: int, table) -> list[dict]:
-    """Chạy quỹ đạo static tới ~56 m, trả các frame trong cửa sổ 45–55 m."""
+def measure_speed_window(
+    speed_kmh: float,
+    seed: int,
+    table,
+    lo_m: float = WINDOW_LO_M,
+    hi_m: float = WINDOW_HI_M,
+) -> list[dict]:
+    """Chạy quỹ đạo static, trả các frame có xe trong cửa sổ ``[lo_m; hi_m]``."""
     config = PlumeConfig(
         point_cloud_range=(-60.0, -20.0, -6.0, 220.0, 20.0, 6.0)
     )
@@ -103,7 +117,7 @@ def measure_speed_window(speed_kmh: float, seed: int, table) -> list[dict]:
     speed_mps = speed_kmh / 3.6
     step_m = speed_mps * STATIC_DT_S
     start_x = STATIC_MIN_TAIL_RANGE_M + step_m + 0.5
-    end_x = WINDOW_HI_M + VEHICLE_BOX_LENGTH_M / 2.0 + step_m
+    end_x = hi_m + VEHICLE_BOX_LENGTH_M / 2.0 + step_m
     n_steps = max(int(np.ceil((end_x - start_x) / step_m)) + 1, 1)
     rng_background = np.random.default_rng(seed)
     background = np.zeros((BACKGROUND_POINTS, 5), dtype=np.float32)
@@ -133,23 +147,35 @@ def measure_speed_window(speed_kmh: float, seed: int, table) -> list[dict]:
                 rng=np.random.default_rng(seed * 777 + index),
                 config=RaycastConfig(),
             )
-            if not (WINDOW_LO_M <= car_x <= WINDOW_HI_M):
+            if not (lo_m <= car_x <= hi_m):
                 continue
-            n_behind, sizes = box_metrics_at(ray.detections, car_x)
+            d_step = speed_mps * STATIC_DT_S
+            metrics = box_metrics_at(
+                ray.detections, car_x, slice_widths=(SLICE_WIDTH_M, d_step)
+            )
             frames.append(
-                {"car_x": round(car_x, 3), "n_behind": n_behind,
-                 "cpf": len(sizes)}
+                {"car_x": round(car_x, 3), "n_behind": metrics["n_behind"],
+                 "cpf_1.0": metrics["cpf"][str(SLICE_WIDTH_M)],
+                 "cpf_dstep": metrics["cpf"][f"{d_step:.6g}"]}
             )
     return frames
 
 
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--window", default="45,55",
+                        help="cửa sổ cự ly xe (m), dạng lo,hi")
+    parser.add_argument("--out", default=str(OUT_PATH))
+    args = parser.parse_args()
+    lo_m, hi_m = (float(v) for v in args.window.split(","))
     table = production_table()
     out: dict[str, dict[str, list[dict]]] = {}
     for speed in SPEEDS_KMH:
         out[str(float(speed))] = {}
         for seed in range(SEEDS):
-            frames = measure_speed_window(float(speed), seed, table)
+            frames = measure_speed_window(float(speed), seed, table, lo_m, hi_m)
             out[str(float(speed))][f"seed_{seed}"] = frames
             print(f"{speed} km/h seed {seed}: {len(frames)} frame trong cửa sổ",
                   flush=True)
