@@ -37,3 +37,33 @@ CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. /opt/anaconda3/bin/python \
   scripts/plot_gen_vs_real_50m.py --window 18,38 \
   --gen .scratch/roadspray-cal/tmp/gen_18_38.json --out-md docs/measurements/gen-vs-real-18-38.md --out-png docs/measurements/gen-vs-real-18-38.png
 ```
+
+---
+
+# Vì sao cpf sinh vẫn thấp dù rate đã sửa — chuỗi tổn thất đo được (2026-12-03)
+
+Câu hỏi: ngân sách cụm đã khép vòng (`rate × K_box = bảng`) nhưng cpf sinh vẫn
+chỉ 0,20–0,61× thật — cụm mất ở tầng nào? Đo trực tiếp một frame bão hoà
+@100 km/h (car 50 m, seed 0, cùng pipeline đo):
+
+| Tầng | Số đo | Ghi chú |
+|---|---:|---|
+| Quả cầu sống (state) | **68** | đúng ngân sách `rate × K_full` = 72 ✓ — tầng sinh KHÔNG thiếu |
+| Tia chạm cầu | 554 | 54.750 tia VLP-32C; cầu bán kính ~0,3 m @50 m chặn ~6 tia/cầu |
+| Qua `P_det` → detections | **91–116** | `P_det ≈ 0,16` — chỉ ~16 % điểm chạm được giữ |
+| Điểm mỗi cầu | **~1,3** | ✗ **dưới `minPts = 3`** của DBSCAN |
+| Cụm DBSCAN đếm được | 11,4 | chỉ những cầu đậm/giáp nhau sống sót qua ngưỡng |
+
+Đối chiếu vế thật: **590,9 det/frame ÷ 37,23 cụm = 15,9 det/cụm** — khớp paper
+(14,3). Nghĩa là spray thật đậm ~10× ở tầng điểm; vế sinh thì 2/3 số cầu
+**vô hình với detector** (không đủ 3 điểm ⇒ DBSCAN xếp vào noise).
+
+## Kết luận
+
+- **Generator KHÔNG sinh thiếu cụm** — sửa rate (ADR-0008) đã đúng; bấm
+  `spawn_scale` tiếp sẽ vô ích: cầu thêm cũng chỉ ~1,3 det/cầu, vẫn dưới
+  minPts.
+- **Lever tiếp theo là tầng raycast**: nâng `P_det0` (~0,16 → ~0,5) hoặc bán
+  kính cầu — đưa det/cụm về ~4–5, khi đó cpf sinh sẽ tiến về thật. Căn cứ đo
+  P_det hiện tại: `docs/measurements/pdet-vs-range.md` (mức hiện tại được
+  hiệu chỉnh theo tiêu chí khác, không phải theo det/cụm).

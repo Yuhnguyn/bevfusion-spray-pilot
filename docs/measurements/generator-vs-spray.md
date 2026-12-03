@@ -218,11 +218,10 @@ itr=1 (nhiều nước hơn trung bình gộp) và hộp neo per-frame.
 2. **Tỉ lệ cpf sinh/thật cải thiện ở tốc độ cao**: @120: 0,23× → **0,61×**;
    @130: 0,23× → **0,46×**; @100: 0,22× → 0,31×. Đúng dự đoán của việc sửa K.
 3. **Phần thiếu hụt còn lại (0,2–0,5×) thuộc tầng DETECTION, không phải tầng
-   sinh**: det/frame sinh chỉ 0,21–0,52× thật; mỗi quả cầu sinh ra trả về quá
-   ít detection (P_det + kích thước cầu) nên nhiều cầu không đủ `minPts = 3`
-   hoặc bị gộp — cùng bậc với vấn đề "det/cụm 2–3,5 vs paper 14,3" đã ghi ở
-   §9.3 paper-qa. Muốn khép khoảng cách này phải hiệu chỉnh `P_det`/bán kính
-   cầu (tầng raycast), KHÔNG phải nhịp sinh.
+   sinh**: det/frame sinh chỉ 0,21–0,52× thật — mổ xẻ trực tiếp cho thấy
+   68 cầu sống @100 km/h chỉ trả về ~91–116 det (P_det ≈ 0,16 ⇒ ~1,3 det/cầu,
+   dưới `minPts = 3`) — chi tiết: `gen-vs-real-18-38.md`. Lever tiếp theo:
+   `P_det0` / bán kính cầu ở tầng raycast.
 4. **Hình dáng theo tốc độ của vế sinh giờ TĂNG ĐƠN ĐIỆU** (3,12 → 13,88) —
    hết cái "phẳng" của bảng 7b; đường thật vẫn có đỉnh @110 và dip @120 (nhiễu
    mẫu 3 bag/tốc độ — CI thật @120 [10,75; 25,40] rất rộng).
