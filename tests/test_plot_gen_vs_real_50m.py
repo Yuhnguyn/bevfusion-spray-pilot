@@ -42,6 +42,18 @@ def test_aggregate_real_itr_filter():
     assert pooled[50.0]["n_frames"] == 2
 
 
+def test_aggregate_real_drops_inactive_frames():
+    # frame hết spray (n_behind = 0) bị bỏ: kéo cpf thật xuống ⇒ thiên lợi
+    # cho generator (ADR: "tử số và mẫu số cùng điều kiện")
+    recs = [_rec("a", 50.0, 10, 2), _rec("a", 50.0, 0, 0)]
+    active_only = aggregate_real(recs, {"a"})
+    assert active_only[50.0]["n_frames"] == 1
+    assert active_only[50.0]["cpf"] == 2.0
+    keep_all = aggregate_real(recs, {"a"}, min_active=0)
+    assert keep_all[50.0]["n_frames"] == 2
+    assert keep_all[50.0]["cpf"] == 1.0
+
+
 def test_aggregate_gen_ci_over_seeds():
     gen = {"80.0": {f"seed_{k}": [{"cpf_1.0": 5.0 + k, "n_behind": 100.0 + k}]
                     for k in range(8)}}

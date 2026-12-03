@@ -188,9 +188,12 @@ Kết luận §5.3 ("nhân spawn_scale không sửa được tốc độ cao") �
 Cửa sổ cal 18–38 m, **Δ = 1,0 m** (chuẩn A3; DBSCAN 0,7°/minPts 3), hộp 20 m sau
 đuôi, **itr_after_water = 1** (khớp wfh = 1,0 mm vế sinh, đúng điều kiện eval —
 gộp 1/3/5 làm generator trông tốt hơn thực tế), 3 bag receding/tốc độ vế thật,
-8 seed × 9 tốc độ vế sinh, **rate mới (K_box)**. Đầy đủ:
-`docs/measurements/gen-vs-real-18-38.md` (+PNG); phiên bản cửa sổ 45–55 m:
-`docs/measurements/gen-vs-real-at-50m.md`.
+8 seed × 9 tốc độ vế sinh, **rate mới (K_box)**. **Frame hoạt động**: chỉ giữ
+frame có spray (`n_behind ≥ 1`) — frame hết spray kéo cpf thật xuống theo hướng
+thiện lợi cho generator; đã kiểm: itr=1 không có frame nào như vậy trong cửa sổ
+(0/226 frame @18–38, 1/121 @45–55) nên bảng không đổi, filter giữ làm bảo chứng.
+Đầy đủ: `docs/measurements/gen-vs-real-18-38.md` (+PNG); phiên bản cửa sổ
+45–55 m: `docs/measurements/gen-vs-real-at-50m.md`.
 
 | km/h | cpf thật | cpf sinh (Δ=1,0) | tỉ lệ | cpf sinh (Δ=d_step) | det/frame thật | det/frame sinh |
 |---:|---:|---:|---:|---:|---:|---:|

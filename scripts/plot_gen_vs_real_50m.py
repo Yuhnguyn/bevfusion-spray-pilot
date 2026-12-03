@@ -49,6 +49,7 @@ def aggregate_real(
     itr: int | None = 1,
     lo_m: float = WINDOW_LO_M,
     hi_m: float = WINDOW_HI_M,
+    min_active: int = 1,
 ) -> dict:
     """Per tốc độ: mean cpf/det + CI95 bootstrap mức bag. Bỏ tốc độ rỗng.
 
@@ -57,6 +58,11 @@ def aggregate_real(
     lệ sinh/thật lên, generator trông tốt hơn thực tế).
     ``lo_m/hi_m``: cửa sổ cự ly xe (mặc định 45–55 m; truyền 18,38 để tái lập
     cửa sổ cal của bảng 7b).
+    ``min_active``: chỉ giữ frame **có spray** (``n_behind >= min_active``) —
+    frame hết spray (xe hết nước/spray đã tan) kéo cpf thật xuống ⇒ đẩy tỉ lệ
+    sinh/thật lên theo hướng thiện lợi cho generator. Vế sinh lúc nào cũng
+    đang phun nên vế thật phải đặt cùng điều kiện. Mặc định 1 = bỏ frame
+    trống; đặt 0 để giữ nguyên mọi frame.
     """
     by_speed: dict[float, dict[str, list[float]]] = defaultdict(
         lambda: {"cpf": [], "det": []})
@@ -66,6 +72,8 @@ def aggregate_real(
         if r["bag"] not in receding_bags:
             continue
         if itr is not None and r.get("itr_after_water", 1) != itr:
+            continue
+        if r.get("n_behind", 0) < min_active:
             continue
         speed = float(r["speed_kmh"])
         by_speed[speed]["cpf"].append(len(r["rear_by_width"]["1.0"]))
@@ -79,6 +87,8 @@ def aggregate_real(
         if r["bag"] not in receding_bags:
             continue
         if itr is not None and r.get("itr_after_water", 1) != itr:
+            continue
+        if r.get("n_behind", 0) < min_active:
             continue
         speed = float(r["speed_kmh"])
         frames_by_bag[speed][r["bag"]].append(
