@@ -169,3 +169,57 @@ CONDA_NO_PLUGINS=true env -u PYTHONPATH /opt/anaconda3/bin/python \
 
 Lưu ý: hai script nằm trong `.scratch/tmp/` (gitignored); bản trong doc này là
 bản ghi duy nhất nếu thư mục bị dọn.
+
+---
+
+# 7. CẬP NHẬT 2026-12-03 — đo lại sau ADR-0008 (rate = cpf/K_box)
+
+## 7.0 Phát hiện lệch thước của chính doc này
+
+Bảng 7b ở §1 (và phép hiệu chỉnh sinh `rate = cpf/K_full` đứng sau nó) **lệch thước**:
+tử số là tồn kho đếm trong **hộp 20 m**, mẫu số `K_full = 1/(1−exp(−Δt/T))` lại là
+hệ số tích luỹ **full trail** `v·T` (33,3 m @100 km/h) — stock-20m ÷ K-fulltrail ⇒
+rate bị nạp thấp 0,50× @100 và 0,29× @130. Chi tiết + số liệu chứng minh (cột
+"sống trong hộp" §2 khớp `rate × K_box` gần tuyệt đối): `docs/adr/0008-calibration-box-factor.md`.
+Kết luận §5.3 ("nhân spawn_scale không sửa được tốc độ cao") đứng trên K sai — bỏ.
+
+## 7.1 Phép đo mới — cùng thước hai vế, itr=1
+
+Cửa sổ cal 18–38 m, **Δ = 1,0 m** (chuẩn A3; DBSCAN 0,7°/minPts 3), hộp 20 m sau
+đuôi, **itr_after_water = 1** (khớp wfh = 1,0 mm vế sinh, đúng điều kiện eval —
+gộp 1/3/5 làm generator trông tốt hơn thực tế), 3 bag receding/tốc độ vế thật,
+8 seed × 9 tốc độ vế sinh, **rate mới (K_box)**. Đầy đủ:
+`docs/measurements/gen-vs-real-18-38.md` (+PNG); phiên bản cửa sổ 45–55 m:
+`docs/measurements/gen-vs-real-at-50m.md`.
+
+| km/h | cpf thật | cpf sinh (Δ=1,0) | tỉ lệ | cpf sinh (Δ=d_step) | det/frame thật | det/frame sinh |
+|---:|---:|---:|---:|---:|---:|---:|
+| 50 | 10,22 | 3,12 | 0,31× | 3,01 | 260,7 | 54,6 |
+| 60 | 23,79 | 4,77 | 0,20× | 3,95 | 352,2 | 66,2 |
+| 70 | 30,57 | 6,10 | 0,20× | 4,50 | 443,2 | 100,1 |
+| 80 | 37,59 | 7,73 | 0,21× | 5,34 | 458,5 | 119,4 |
+| 90 | 36,04 | 8,88 | 0,25× | 5,71 | 462,2 | 160,8 |
+| 100 | 37,23 | 11,38 | 0,31× | 5,21 | 590,9 | 186,8 |
+| 110 | 43,00 | 11,62 | 0,27× | 5,77 | 630,6 | 197,0 |
+| 120 | 20,86 | 12,82 | 0,61× | 4,70 | 371,4 | 230,2 |
+| 130 | 30,38 | 13,88 | 0,46× | 5,28 | 477,9 | 247,6 |
+
+ cpf thật @50–90 của bảng này cao hơn bảng §4 (6,0–26,7) vì cùng pipeline nhưng
+itr=1 (nhiều nước hơn trung bình gộp) và hộp neo per-frame.
+
+## 7.2 Đọc kết quả sau sửa rate
+
+1. **Tầng ngân sách cụm ĐÃ ĐỨNG**: `alive` tổng khớp `rate × K_full` (test ngân
+   sách ±15 %), và stock trong hộp khép vòng `rate × K_box = bảng` — generator
+   không còn bị "bảo sinh ít" do lệch thước.
+2. **Tỉ lệ cpf sinh/thật cải thiện ở tốc độ cao**: @120: 0,23× → **0,61×**;
+   @130: 0,23× → **0,46×**; @100: 0,22× → 0,31×. Đúng dự đoán của việc sửa K.
+3. **Phần thiếu hụt còn lại (0,2–0,5×) thuộc tầng DETECTION, không phải tầng
+   sinh**: det/frame sinh chỉ 0,21–0,52× thật; mỗi quả cầu sinh ra trả về quá
+   ít detection (P_det + kích thước cầu) nên nhiều cầu không đủ `minPts = 3`
+   hoặc bị gộp — cùng bậc với vấn đề "det/cụm 2–3,5 vs paper 14,3" đã ghi ở
+   §9.3 paper-qa. Muốn khép khoảng cách này phải hiệu chỉnh `P_det`/bán kính
+   cầu (tầng raycast), KHÔNG phải nhịp sinh.
+4. **Hình dáng theo tốc độ của vế sinh giờ TĂNG ĐƠN ĐIỆU** (3,12 → 13,88) —
+   hết cái "phẳng" của bảng 7b; đường thật vẫn có đỉnh @110 và dip @120 (nhiễu
+   mẫu 3 bag/tốc độ — CI thật @120 [10,75; 25,40] rất rộng).
