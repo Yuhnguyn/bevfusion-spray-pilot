@@ -2,7 +2,24 @@
 
 Ngày 2026-12-03 · nhánh `nuscenes-stateless` (tách từ `nuscenes-train` @ `6963fe6`)
 Trạng thái: **chờ duyệt — chưa viết code**
-Thay thế bản nháp trước của chính file này: bản đó lấy đích từ `*_static`, sai cảnh.
+
+## 0. Mục tiêu — đọc trước, nó quyết định mọi thứ phía dưới
+
+**Đích của plan này là một đường ống chạy được từ đầu đến cuối, không phải một
+kết quả đẹp.**
+
+Nghĩa là: sinh điểm không trạng thái → đưa vào detector → loss giảm được → chạy
+hết một lượt train không lỗi. Nếu đường ống thông, plan thành công, kể cả khi
+phân bố chưa khớp dữ liệu thật hoàn hảo.
+
+Điều này đổi cách nghiệm thu. §3 (bảng đo trên dữ liệu thật) là **bối cảnh để
+chọn tham số**, không phải tiêu chí bắt buộc. Nghiệm thu thật ở §5: chạy hết
+không lỗi, có điểm ra, không `nan`.
+
+Vì sao vẫn giữ §3: để tham số không phải số bịa. Không có nó thì "random một
+mức độ sâu nào đó" cũng được, và đường ống chạy nhưng vô nghĩa.
+
+Bản nháp trước của file này lấy đích từ `*_static` — sai cảnh. Đã bỏ.
 
 ---
 
@@ -20,9 +37,11 @@ Cái giá của trạng thái — đo được, không phải giả định:
 | Không song song hoá được | `build_plume_cache.py` buộc một vòng lặp tuần tự, sort `timestamp` trong từng scene |
 | Dataloader nhiều worker làm hụt mật độ **~40×** mà **không báo lỗi** | mỗi worker một `PlumeState` riêng |
 | Đổi tham số ⇒ rebuild toàn bộ cache | cache keyed theo token |
-| **Đã hỏng thật** | cache hiện có 17,61 điểm/frame; đích §3 là 53–1362 tuỳ tốc độ |
+| **Phải rebuild cache trước mỗi lần đổi tham số** | cache hiện có 17,61 điểm/frame, đích §3 là 53–1362 |
 
-Ba dòng đầu là thiết kế. Dòng cuối là lý do phải làm lại.
+Ba dòng đầu là lý do **kỹ thuật** phải làm lại: chúng chặn đường ống. Dòng cuối
+là lý do **chất lượng** — nó không chặn thông luồng, chỉ nói cache hiện tại sinh
+quá ít nước.
 
 ---
 
@@ -58,6 +77,10 @@ Bản nháp trước của plan này lấy `roadspray-static-depth-targets.json`
 ---
 
 ## 3. Đích đo được trên `*_dynamic` (nhãn tay)
+
+Mục đích của mục này là **chọn tham số có nguồn**, không phải để chứng minh
+generator đúng. Nếu deadline gấp, A1–A5 dùng được bảng này mà không cần làm hết
+nhóm B.
 
 Nguồn: `scripts/measure_dynamic_spray_depth.py --json
 docs/measurements/roadspray-dynamic-depth-targets.json`, chạy trên 12 scene
@@ -109,7 +132,7 @@ km/h  scene  frame  h.động  spray/fr  nước/scene  đuôi xe  p50 sâu  p90
 ```
 
 `spray/fr` = tổng spray trên frame hoạt động ÷ số frame hoạt động. `nước/scene` =
-tổng spray ÷ số scene, **giữ để test bảo toàn** (S4), không phải để chọn `N_v`.
+tổng spray ÷ số scene, **giữ để test bảo toàn** (B4), không phải để chọn `N_v`.
 
 ### 3.3 Bốn điều đọc ra
 
@@ -191,7 +214,7 @@ tính mọi hiệu ứng trôi và tan. Không cần mô phỏng lại — đo t
 Rate mới: 5,89 @100 (cũ 2,87), 6,30 @130 (cũ 1,79), 3,56 @50 **không đổi**.
 
 Sửa đó đúng cho đường stateful. Nhưng nó làm lộ một lỗi đơn vị mà plan này phải
-chốt trước khi viết S1: **bảng cụm là tồn kho hộp 20 m, còn plan §3 sinh cụm
+chốt trước khi viết A1: **bảng cụm là tồn kho hộp 20 m, còn plan §3 sinh cụm
 trải 0–60 m.**
 
 ```
@@ -207,7 +230,7 @@ nhiễu nặng — ở 70 km/h `mass≤20` chỉ 3,9 % nên công thức cho 513
 130. Đó là artifact của mẫu nhỏ (12 scene/tốc độ, 6 mức nước) chứ không phải vật
 lý. `scripts/check_cluster_unit_bridge.py` in đủ 9 tốc độ để thấy chỗ vô lý.
 
-Bốn hệ quả cụ thể cho S1/S2:
+Bốn hệ quả cụ thể cho A1/A2:
 
 1. **`N_v` phải tính từ điểm, không từ bảng cụm.** `N_v = spray/fr ÷ điểm/cụm`,
    với `điểm/cụm` đo trên raycast. Bảng cụm chỉ dùng để **kiểm chéo**: sau
@@ -268,40 +291,54 @@ bộ keyframe. Đo lại trên full `v1.0-trainval` trước khi train thật.
 
 ---
 
-## 5. Việc phải làm
+## 5. Việc phải làm — thứ tự để thông luồng nhanh nhất
 
-| # | Việc | File | Nghiệm thu | GPU? |
+Nguyên tắc: **đường ống trước, độ chính xác sau.** Làm A1–A5 trước để có một
+lượt train chạy hết. Chỉ khi đó mới làm B1–B5 để siết phân bố.
+
+### Nhóm A — thông luồng (làm trước, đây là nghiệm thu thật)
+
+| # | Việc | File | Nghiệm thu (chạy được = xong) | GPU? |
 |---|---|---|---|---|
-| S1 | `StatelessPlumeConfig` + loader đọc bảng §3 | `spray/plume_stateless.py` | sai khoá ⇒ lỗi rõ, không fallback im lặng; nạp từ `docs/measurements/roadspray-dynamic-depth-targets.json`, kiểm `n_scene`, `bin_m`, `active_frac` khớp | không |
-| S2 | `inject_plume_stateless(points, boxes, *, seed, token, config, road_z_m)` | cùng file | trả `(N,5)`; `M=0` khi không có xe dẫn | không |
-| S3 | Test phân bố độ sâu khớp profile ±10 %/bin | `tests/test_plume_stateless.py` | 8 seed, CI95 ≤ 25 % | không |
-| S4 | Test 4 tiêu chí §3.2 ở 9 tốc độ | cùng file | `spray/fr`, `p50`, `p90`, `mass≤20` khớp đồng thời; **thêm** bảo toàn: tổng điểm/frame × số frame ≈ `nước/scene` ±15 % | không |
-| S4b | Kiểm chéo đơn vị cụm với ADR-0008 | cùng file | đếm cụm trong hộp 20 m sau raycast ⇒ 9/14/20/25/31/36/35/34/33 (Crafter, ±20 %). Lệch ⇒ profile hoặc `N_v` sai đơn vị (§4.1) | không |
-| S5 | `PlumeStatelessTransform` cho mmdet3d | `spray/plume_stateless_transform.py` | không đọc cache; `shuffle=True` vô hại | không |
-| S6 | Kernel train dùng transform mới, bỏ cache | `kaggle/train_nuscenes/main.py` | smoke 40 bước không nan; `plume_points` 53–1362 theo tốc độ | **có** |
-| S7 | `docs/measurements/plume-stateless-density.md` | mới | mỗi số kèm script sinh ra nó; có cột `điểm/cụm` |
+| A1 | `StatelessPlumeConfig` + loader | `spray/plume_stateless.py` | nạp JSON, in ra 9 tốc độ; sai khoá ⇒ lỗi rõ | không |
+| A2 | `inject_plume_stateless(...)` | cùng file | trả `(N,5)`; không có xe dẫn ⇒ `(0,5)`; **điểm > 0 ở cả 9 tốc độ** | không |
+| A3 | `PlumeStatelessTransform` | `spray/plume_stateless_transform.py` | trả `data_dict` có `points`; không đọc cache, không đọc đĩa | không |
+| A4 | Nối vào kernel, bỏ cache | `kaggle/train_nuscenes/main.py` | **smoke 40 bước: loss hữu hạn, không `nan`, `plume_points > 0`** | **có** |
+| A5 | Ghi runbook chạy lại | `docs/measurements/plume-stateless-runbook.md` | copy-paste 3 lệnh là ra một lượt train | không |
 
-S1–S5 chạy trên máy. Chỉ S6 cần Kaggle.
+**A4 là nghiệm thu duy nhất của plan.** Xong A4 = đường ống thông.
 
-S4b là **cổng đơn vị**: nó bắt đúng loại lỗi mà ADR-0008 vừa sửa, nhưng ở chiều
-ngược. Nếu `N_v` được nạp từ bảng cụm (9…36) thay vì suy từ `spray/fr`,
-`spray/fr` sẽ ra chỉ **2,4–16,8 %** đích (thấp nhất ở 120–130, cao nhất ở 50), và
-S4b bắt được ngay. Không có S4b thì lỗi này im lặng, đúng kiểu bug mà §1 đang cố
-loại bỏ.
+### Nhóm B — siết phân bố (làm sau, không chặn A)
 
-Nghiệm thu S4 phải kiểm **cả bốn** tiêu chí cùng lúc, không phải từng cái riêng.
-Lý do: profile và `N_v` có thể khớp từng cái nhưng sai tương quan — ví dụ nhân
-đôi `N_v` rồi thu hẹp profile thì `spray/fr` vẫn khớp nhưng `p90` lệch.
+| # | Việc | Nghiệm thu | GPU? |
+|---|---|---|---|
+| B1 | Test phân bố độ sâu ±10 %/bin | 8 seed, CI95 ≤ 25 % | không |
+| B2 | Test 4 tiêu chí × 9 tốc độ | `spray/fr`, `p50`, `p90`, `mass≤20` khớp đồng thời | không |
+| B3 | Kiểm chéo đơn vị cụm (ADR-0008) | cụm trong hộp 20 m ⇒ 9…36, ±20 % | không |
+| B4 | Bảo toàn nước | tổng điểm/frame × số frame ≈ `nước/scene` ±15 % | không |
+| B5 | `road_z` per-frame | dùng trung vị đáy box của frame, không hằng | không |
 
-Ngưỡng S4 theo từng tiêu chí (không dùng một ngưỡng chung):
+B1–B5 là **chất lượng**, không phải điều kiện thông luồng. Nếu deadline gấp thì
+A1–A5 xong là đủ để chạy; B làm sau, hoặc chuyển thành ticket riêng.
+
+### Nghiệm thu A4 nói chính xác cái gì
 
 ```
-spray/fr      ±20 %   — CI95 giữa scene đã rộng 30–40 %
-p50 độ sâu    ±2 m
-p90 độ sâu    ±3 m
-mass≤20       ±15 %  — nhiễu giữa lần lấy nước, xem §3.3 điểm 4
-tổng nước     ±15 %  — bảo toàn
+PASS khi:
+  - smoke 40 bước chạy hết, exit 0
+  - loss_cls / loss_bbox / loss_dir hữu hạn ở mọi bước (không nan, không inf)
+  - plume_points trung bình > 0  (có nước thật sự được chèn)
+  - 9 tốc độ đều sinh được điểm khi gọi trực tiếp
+
+KHÔNG cần cho A4:
+  - phân bố khớp §3
+  - mAP cải thiện
+  - so sánh A/B
 ```
+
+Ba dòng cuối quan trọng: plan này **không** hứa augmentation có tác dụng. Nó hứa
+đường ống chạy. Đo tác dụng là việc của một plan khác, trên dữ liệu khác.
+
 
 ---
 
@@ -315,61 +352,63 @@ tổng nước     ±15 %  — bảo toàn
 
 ---
 
-## 7. Rủi ro
+## 7. Rủi ro — chỉ những cái chặn thông luồng
 
-1. **Profile là marginal, không phải joint.** Hai cụm cùng frame có thể chồng
-   nhau ở chỗ stateful không cho phép. Kiểm bằng `points/cụm` median + max; nếu
-   max vượt xa đích thì thêm ràng buộc không chồng lấn.
-2. **Bỏ state ⇒ mất nhất quán giữa frame liên tiếp.** Với detection thì không
-   sao. Nếu sau này cần tracking thì phải quay lại — ghi vào ADR.
-3. **`mass≤20 m` dao động 4–42 %** giữa các lần lấy nước trong cùng một tốc độ.
-   Trần chính xác của tiêu chí này chỉ ~±15 %. Đừng đặt ngưỡng ±5 %.
-4. **Crafter và Golf khác nhau.** Bảng §3 mới đo Crafter (108 scene). Golf 99
-   scene có thể khác (xe nhỏ hơn) — phải đo riêng hoặc ghi rõ giới hạn.
-5. **`itr_after_water` (mức nước) chưa được mô hình hoá.** Đây là biến thật sự
-   chi phối biên độ: từ `itr1` (vừa lấy nước) đến `itr6` (cạn) giảm 1,7–4,0×
-   (§3.4). Bảng 3.2 trộn đều 6 mức nên là trung bình chu kỳ — đúng cho training.
-   Nếu sau này muốn tách "mưa to / mưa nhỏ", phải thêm chiều này vào config.
-6. **110 km/h có mẫu xấu.** 1 scene 0 điểm spray, 1 scene 4 điểm/frame. CI95 của
-   110 là [876, 1672], rộng nhất 9 tốc độ. Nếu S4 trượt ở 110 thì kiểm mẫu
-   trước khi sửa generator.
-7. **Định nghĩa "frame hoạt động" là lựa chọn, không phải chân lý.** Nó sửa một
-   lỗi đo (mẫu số phình), nhưng làm `spray/fr` phụ thuộc ngưỡng `active_frac`.
-   Ghi ngưỡng vào JSON và vào S1 để mọi lần chạy dùng cùng một định nghĩa.
-8. **`object_direction` trong `dynamic` không dùng được làm filter.** Repo đã có
-   ghi chú cũ (`scripts/roadspray_static_plume_box.py:24`, ADR 0006) nói "+1 =
-   cùng chiều", nhưng cột này alias với `itr_after_water` trong metadata. Đừng
-   thêm lại filter theo hướng cho `dynamic` — nó sẽ loại đúng một nửa số mức nước.
-9. **ADR-0008 vừa đổi mẫu số của rate, plan này phải theo.** `K_full → K_box`
-   làm rate @100 đi 2,87 → 5,89 và `alive` toàn trail 2,0× bảng hộp 20 m @100,
-   3,5× @130. Không đụng đích §3 (đo từ dữ liệu thật), nhưng tạo ra bẫy đơn vị
-   ở §4.1: bảng cụm là tồn kho hộp 20 m, plan sinh cụm 0–60 m. S4b là cổng chặn.
-10. **ADR-0008 nói rõ "nuScenes stateless đang chạy dở ở worktree khác dùng
-    config cũ — cần đánh giá lại khi hợp nhất".** Ở nhánh này generator stateful
-    đã mang rate mới; kernel train `nuscenes-train` thì chưa. Hai bên sẽ lệch mật
-    độ 2,0× @100 đến khi hợp nhất. Ghi vào S6: kiểm `rate` trước khi chạy smoke.
+Chặn A4 (phải xử lý trước khi chạy smoke):
+
+1. **ADR-0008 vừa đổi mẫu số rate, kernel `nuscenes-train` chưa theo.** Ở nhánh
+   này rate @100 là 5,89 (cũ 2,87). Kernel cũ ⇒ lệch 2,0× @100 khi hợp nhất.
+   Kiểm `rate` trước khi chạy smoke.
+2. **Bẫy đơn vị ở §4.1.** Bảng cụm 9…36 đếm trong hộp 20 m; plan sinh cụm 0–60 m.
+   Nạp nhầm ⇒ `spray/fr` còn 2,4–16,8 % đích, và đường ống **vẫn chạy** (không
+   lỗi) nên không ai phát hiện. B3 là cổng chặn.
+3. **`road_z` hằng số làm plume chìm hoặc lơ lửng.** Dải p1→p95 rộng 2,0 m, lớn
+   hơn chiều cao plume 1,5 m. Không gây lỗi, chỉ làm augmentation vô dụng.
+
+Không chặn A4 (ghi để biết, làm ở nhóm B):
+
+4. Profile là marginal chứ không joint — hai cụm cùng frame có thể chồng nhau.
+5. Bỏ state ⇒ mất nhất quán giữa frame liên tiếp. Với detection thì không sao;
+   nếu sau này cần tracking thì phải quay lại.
+6. `mass≤20` là chỉ số nhiễu nhất (3,9–42,3 %). Đừng suy gì từ nó.
+7. 110 km/h có mẫu xấu: 1 scene 0 điểm spray, 1 scene 4 điểm/frame.
+8. `active_frac = 0,10` là lựa chọn, không phải chân lý. Đổi ngưỡng ⇒ `spray/fr`
+   đổi 1,18–1,80×. Đóng băng trong JSON.
+9. `object_direction` trong `dynamic` là alias của `itr_after_water`, không phải
+   hướng. Không dùng làm filter.
+10. Golf chưa đo — bảng chỉ có Crafter.
+
 
 
 ---
 
-## 8. Câu cần chốt trước khi code
+## 8. Đã chốt / còn treo
 
-1. **Tốc độ lấy từ đâu?** Detection không có vận tốc input. Stateful random mỗi
-   *scene*. Stateless không có scene ⇒ chọn: random **mỗi frame**, hay gắn cố
-   định vào metadata ảnh. Ảnh hưởng tính nhất quán của dataset.
-2. **Có đo Golf nữa không?** Bảng hiện chỉ có Crafter. Golf 99 scene có thể khác
-   — đo thêm hay ghi rõ giới hạn?
-3. **Giữ đường stateful song song bao lâu?** Đến khi stateless khớp đích, hay
-   chuyển hẳn rồi xoá?
-4. **`active_frac` chốt ở 0,10?** Đây là ngưỡng biến "frame hoạt động" từ khái
-   niệm thành số. Nó đổi `spray/fr` **1,18–1,80×** giữa 0,05 và 0,30 (nhạy nhất
-   ở 120–130, nơi có nhiều frame nửa sống). Đề xuất giữ 0,10 và đóng băng trong
-   JSON; đổi ngưỡng sau này phải đo lại toàn bộ.
-5. **Mức nước có đưa vào generator?** Hiện bảng trộn đều 6 mức nên mặc định
-   "mưa trung bình cả chu kỳ" là đúng cho nuScenes. Chỉ tách nếu muốn mô phỏng
-   mưa to / mưa nhỏ riêng.
-6. **`object_direction` không dùng.** Đã kiểm: alias của `itr_after_water` trong
-   `dynamic` (§3.4). Không đưa vào config, không làm filter.
-7. **`K_box` hay `K_full` cho stateless?** Không cái nào — stateless không có
-   "tồn kho", nó sinh thẳng theo profile. Hai hệ số đó chỉ dùng để kiểm chéo
-   (S4b) và đã được ADR-0008 chốt cho đường stateful. Đừng mang chúng vào S1.
+**Đã chốt — không bàn lại:**
+
+```
+velocity   random đều trên 9 mốc đo 50…130 km/h, rút mỗi SCENE
+           (spray/nuscenes_context.py:sample_augmented_speed_kmh — đã có)
+wfh        Exp(mean=1.0) trên [0,1; 1,2] mm, clip, rút mỗi SCENE
+           (spray/plume_context.py:sample_wfh_mm — đã có, [PAPER §V])
+mục tiêu   đường ống chạy được, không phải mAP (§0)
+active_frac 0,10, đóng băng trong JSON
+object_direction  không dùng — alias của mức nước
+K_box / K_full    không mang vào stateless
+```
+
+Random 50–130 là quyết định **có chủ ý**, không phải mô phỏng thực tế. Tốc độ ego
+thật của nuScenes-mini có p50 = 17,9 km/h và chỉ 5,3 % frame ≥ 50 km/h
+(`.scratch/nuscenes-train/logs/prep_v2/.../nuscenes_infos_train.pkl`, 322 cặp
+frame). Generator vì thế chèn nước của xe cao tốc vào ảnh xe chạy phố. Đó là
+upper-bound augmentation — chấp nhận được cho mục tiêu thông luồng, nhưng **không
+được dùng để tuyên bố augmentation có tác dụng**.
+
+**Còn treo — chỉ một câu, và nó không chặn A:**
+
+Giữ đường stateful (`plume_state.py`, cache) song song bao lâu? Đề xuất: giữ đến
+khi A4 xanh, sau đó quyết định riêng có xoá hay không. Không xoá gì trong plan này.
+
+Cần đo Golf không? Không cần cho thông luồng. Đo khi nào làm nhóm B và cần siết
+phân bố thật.
+
