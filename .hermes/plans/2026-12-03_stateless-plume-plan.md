@@ -309,8 +309,9 @@ tổng nước     ±15 %  — bảo toàn
 3. **Giữ đường stateful song song bao lâu?** Đến khi stateless khớp đích, hay
    chuyển hẳn rồi xoá?
 4. **`active_frac` chốt ở 0,10?** Đây là ngưỡng biến "frame hoạt động" từ khái
-   niệm thành số. Nó đổi `spray/fr` khoảng 1,1–1,4× giữa 0,05 và 0,30. Đề xuất
-   giữ 0,10 và đóng băng trong JSON; đổi ngưỡng sau này phải đo lại toàn bộ.
+   niệm thành số. Nó đổi `spray/fr` **1,18–1,80×** giữa 0,05 và 0,30 (nhạy nhất
+   ở 120–130, nơi có nhiều frame nửa sống). Đề xuất giữ 0,10 và đóng băng trong
+   JSON; đổi ngưỡng sau này phải đo lại toàn bộ.
 5. **Mức nước có đưa vào generator?** Hiện bảng trộn đều 6 mức nên mặc định
    "mưa trung bình cả chu kỳ" là đúng cho nuScenes. Chỉ tách nếu muốn mô phỏng
    mưa to / mưa nhỏ riêng.
