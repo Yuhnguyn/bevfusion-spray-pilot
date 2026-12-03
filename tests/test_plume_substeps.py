@@ -9,6 +9,7 @@ from spray.plume import (
     visible_cluster_count_for_speed,
 )
 from spray.plume_context import PlumeContext
+from spray.plume import steady_state_alive_factor
 from spray.plume_state import (
     PlumeState,
     PlumeStateConfig,
