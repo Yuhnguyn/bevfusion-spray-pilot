@@ -62,23 +62,23 @@ Nguồn: `scripts/measure_dynamic_spray_depth.py`, chạy trên 108 scene
 
 ```
 km/h   frame   spray/frame   đuôi xe (m)   p50 sâu   p90 sâu   mass≤20 m
-  50    1009        61,9        24,5        24,7      36,8      28,1 %
-  60     880       125,4        24,0        29,4      36,5      10,9 %
-  70     828       269,8        24,0        29,3      39,3       4,9 %
-  80     963       487,9        25,5        23,2      37,6      43,1 %
-  90     774       739,1        24,3        24,7      38,3      33,5 %
- 100     740       983,4        24,1        24,8      37,1      34,4 %
- 110     619      1020,2        24,4        26,0      38,3      29,9 %
- 120    1186       607,1        25,2        25,5      37,9      29,9 %
- 130    1093       664,4        24,8        25,9      37,5      28,0 %
+  50    1009        53,1        24,5        24,7      36,8      28,1 %
+  60     880       122,8        24,0        29,4      36,5      10,9 %
+  70     828       268,6        24,0        29,3      39,3       4,9 %
+  80     963       484,6        25,5        23,2      37,6      43,1 %
+  90     774       735,9        24,3        24,7      38,3      33,5 %
+ 100     740       980,5        24,1        24,8      37,1      34,4 %
+ 110     619      1009,8        24,4        26,0      38,3      29,9 %
+ 120    1186       598,5        25,2        25,5      37,9      29,9 %
+ 130    1093       657,9        24,8        25,9      37,5      28,0 %
 ```
 
 Bốn điều đọc ra từ bảng:
 
 1. **Xe dẫn luôn ở ~24,5 m** bất kể tốc độ — đúng thiết kế thí nghiệm
    (`distance_to_object` 20 hoặc 30 m, cộng chiều dài thân xe).
-2. **Số điểm tăng theo tốc độ rồi bão hoà ~1000 ở 110 km/h**, sau đó **giảm**
-   còn ~610–660 ở 120–130. Không đơn điệu ⇒ phải dùng bảng, không dùng công thức.
+2. **Số điểm tăng theo tốc độ rồi bão hoà ~1010 ở 110 km/h**, sau đó **giảm**
+   còn ~600–660 ở 120–130. Không đơn điệu ⇒ phải dùng bảng, không dùng công thức.
 3. **p50 độ sâu 23–29 m, p90 37–39 m ở mọi tốc độ.** Vệt **không dài ra** theo
    tốc độ như trực giác; nó dồn vào một dải hẹp quanh xe dẫn.
 4. **`mass≤20 m` dao động 5–43 %** không theo quy luật tốc độ — nhiễu giữa các
@@ -134,7 +134,7 @@ Số đo cho thấy hằng số đó sai: trên 323 frame nuScenes-mini, `road_z
 | S3 | Test phân bố độ sâu khớp profile ±10 %/bin | `tests/test_plume_stateless.py` | 8 seed, CI95 ≤ 25 % | không |
 | S4 | Test 4 tiêu chí §3 ở 9 tốc độ | cùng file | `spray/frame`, `p50`, `p90`, `mass≤20` khớp đồng thời | không |
 | S5 | `PlumeStatelessTransform` cho mmdet3d | `spray/plume_stateless_transform.py` | không đọc cache; `shuffle=True` vô hại | không |
-| S6 | Kernel train dùng transform mới, bỏ cache | `kaggle/train_nuscenes/main.py` | smoke 40 bước không nan; `plume_points` 60–1020 theo tốc độ | **có** |
+| S6 | Kernel train dùng transform mới, bỏ cache | `kaggle/train_nuscenes/main.py` | smoke 40 bước không nan; `plume_points` 53–1010 theo tốc độ | **có** |
 | S7 | `docs/measurements/plume-stateless-density.md` | mới | mỗi số kèm script sinh ra nó | không |
 
 S1–S5 chạy trên máy. Chỉ S6 cần Kaggle.
