@@ -7,8 +7,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts.plot_gen_vs_real_50m import aggregate_gen, aggregate_real
 
 
-def _rec(bag, speed, n_behind, n_clusters, car_range=50.0):
+def _rec(bag, speed, n_behind, n_clusters, car_range=50.0, itr=1):
     return {"bag": bag, "speed_kmh": speed, "car_range": car_range,
+            "itr_after_water": itr,
             "n_behind": n_behind,
             "rear_by_width": {"1.0": [{"n": 1}] * n_clusters}}
 
@@ -17,6 +18,7 @@ def test_aggregate_real_filters_window_and_bags():
     recs = [
         _rec("a", 50.0, 100, 3),            # trong cửa sổ, bag receding
         _rec("a", 50.0, 60, 2),             # bag a, frame 2
+        _rec("a", 50.0, 10, 1, itr=3),      # itr=3 -> bị lọc (mặc định itr=1)
         _rec("b", 50.0, 10, 1),             # bag b KHÔNG receding -> bị loại
         _rec("a", 50.0, 100, 3, car_range=56.0),  # ngoài cửa sổ -> bị loại
     ]
@@ -27,8 +29,17 @@ def test_aggregate_real_filters_window_and_bags():
 
 
 def test_aggregate_real_nan_when_empty():
-    out = aggregate_real([_rec("a", 130.0, 5, 1)], set())  # không bag receding
+    out = aggregate_real([_rec("a", 130.0, 5, 1, itr=1)], set())  # không bag receding
     assert out == {}
+
+
+def test_aggregate_real_itr_filter():
+    # chỉ giữ itr chỉ định; None = không lọc (gộp mọi mức nước)
+    recs = [_rec("a", 50.0, 10, 1, itr=1), _rec("a", 50.0, 10, 1, itr=5)]
+    only1 = aggregate_real(recs, {"a"}, itr=1)
+    assert only1[50.0]["n_frames"] == 1
+    pooled = aggregate_real(recs, {"a"}, itr=None)
+    assert pooled[50.0]["n_frames"] == 2
 
 
 def test_aggregate_gen_ci_over_seeds():

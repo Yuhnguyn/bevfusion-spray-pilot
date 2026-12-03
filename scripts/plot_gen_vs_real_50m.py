@@ -43,14 +43,23 @@ OUT_MD = Path("docs/measurements/gen-vs-real-at-50m.md")
 OUT_PNG = Path("docs/measurements/gen-vs-real-at-50m.png")
 
 
-def aggregate_real(records: list[dict], receding_bags: set[str]) -> dict:
-    """Per tốc độ: mean cpf/det + CI95 bootstrap mức bag. Bỏ tốc độ rỗng."""
+def aggregate_real(
+    records: list[dict], receding_bags: set[str], itr: int | None = 1
+) -> dict:
+    """Per tốc độ: mean cpf/det + CI95 bootstrap mức bag. Bỏ tốc độ rỗng.
+
+    ``itr`` lọc mức nước ``itr_after_water``: mặc định **1** — cùng wfh = 1,0 mm
+    với vế sinh và đúng điều kiện eval (gộp 1/3/5 sẽ hạ det/frame thật ⇒ đẩy tỉ
+    lệ sinh/thật lên, generator trông tốt hơn thực tế).
+    """
     by_speed: dict[float, dict[str, list[float]]] = defaultdict(
         lambda: {"cpf": [], "det": []})
     for r in records:
         if not (WINDOW_LO_M <= r["car_range"] <= WINDOW_HI_M):
             continue
         if r["bag"] not in receding_bags:
+            continue
+        if itr is not None and r.get("itr_after_water", 1) != itr:
             continue
         speed = float(r["speed_kmh"])
         by_speed[speed]["cpf"].append(len(r["rear_by_width"]["1.0"]))
@@ -62,6 +71,8 @@ def aggregate_real(records: list[dict], receding_bags: set[str]) -> dict:
         if not (WINDOW_LO_M <= r["car_range"] <= WINDOW_HI_M):
             continue
         if r["bag"] not in receding_bags:
+            continue
+        if itr is not None and r.get("itr_after_water", 1) != itr:
             continue
         speed = float(r["speed_kmh"])
         frames_by_bag[speed][r["bag"]].append(
@@ -178,8 +189,9 @@ def main() -> None:
         "# Generator vs spray thật @ cự ly 50 m — Crafter, 9 tốc độ",
         "",
         f"Ngày: 2026-12-03 · Cửa sổ: car centre {WINDOW_LO_M:.0f}–"
-        f"{WINDOW_HI_M:.0f} m · Δ = 1,0 m · hộp 20 m sau đuôi, rộng 3,4 m, "
-        "cao (0,15; 1,5] m · cùng toán tử hai vế (DBSCAN góc 0,7°/minPts 3).",
+        f"{WINDOW_HI_M:.0f} m · itr_after_water = 1 (khớp wfh = 1,0 mm vế "
+        "sinh) · Δ = 1,0 m · hộp 20 m sau đuôi, rộng 3,4 m, cao (0,15; 1,5] m · "
+        "cùng toán tử hai vế (DBSCAN góc 0,7°/minPts 3).",
         "",
         "| km/h | cụm/frame thật | cụm/frame sinh | det/frame thật | "
         "det/frame sinh | tỉ lệ cpf sinh/thật | frame thật (bag) |",
