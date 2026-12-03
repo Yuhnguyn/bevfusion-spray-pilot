@@ -9,7 +9,11 @@ from spray.plume import (
     visible_cluster_count_for_speed,
 )
 from spray.plume_context import PlumeContext
-from spray.plume_state import PlumeState, PlumeStateConfig
+from spray.plume_state import (
+    PlumeState,
+    PlumeStateConfig,
+    cluster_spawn_rate_for_speed_abs,
+)
 
 BOX = np.array([[20.0, 0.0, 0.0, 4.25, 2.02, 1.50, 0.0, 0.0, 0.0]], dtype=np.float32)
 
@@ -67,7 +71,12 @@ def _steady_alive(speed_kmh, dt, substeps, frames, seed=0):
 @pytest.mark.parametrize("speed_kmh", [60.0, 100.0, 130.0])
 def test_substeps_recover_the_paper_cycle(speed_kmh):
     """``dt=0.1, substeps=5`` phải khớp ``dt=0.1, substeps=1`` — cùng tổng thời gian."""
-    target = visible_cluster_count_for_speed(speed_kmh, PlumeConfig(), "golf")
+    # Ngân sách trail ĐẦY ĐỦ (ADR-0008): state.all_alive() đếm toàn trail =
+    # rate × K_full, lớn hơn bảng hộp 20 m ở ≥100 km/h (trail v·T > 20 m).
+    target = (
+        cluster_spawn_rate_for_speed_abs(speed_kmh, "golf")
+        * steady_state_alive_factor(speed_kmh)
+    )
     assert target > 0
     # 16 frame × 0,5 s = 80 frame × 0,1 s = 8 s
     reference = _steady_alive(speed_kmh, 0.1, 1, frames=80)
