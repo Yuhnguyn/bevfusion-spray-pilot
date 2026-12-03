@@ -156,7 +156,7 @@ def measure_speed_window(
             frames.append(
                 {"car_x": round(car_x, 3), "n_behind": metrics["n_behind"],
                  "cpf_1.0": metrics["cpf"][str(SLICE_WIDTH_M)],
-                 "cpf_dstep": metrics["cpf"][f"{d_step:.6g}"]}
+                 "cpf_dstep": metrics["cpf"][str(d_step)]}
             )
     return frames
 
