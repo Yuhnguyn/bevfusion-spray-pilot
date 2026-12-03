@@ -1,3 +1,9 @@
+> **SUPERSEDED (2026-12-03)** — Mọi con số mật độ (điểm/frame, điểm/cụm)
+> trong file này là từ các lần đo cũ, có hai bảng mâu thuẫn và không ghi rõ
+> bảng nào dùng. **Không trích dẫn lại.** Số đã đo lại và xác nhận nằm ở
+> `docs/measurements/plume-density-2026-12-03.md`.
+> Phần cơ chế/decisions trong file vẫn còn giá trị lịch sử.
+
 # A3 — chẩn đoán: vì sao generator thiếu khối lượng và thiếu chuỗi (2026-11-19)
 
 > ⚠️ **LỖI THỜI một phần** — xem `docs/adr/0007-superseded-claims.md` mục S1, S2, S4.
