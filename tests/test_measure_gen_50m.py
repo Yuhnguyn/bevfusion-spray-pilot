@@ -1,0 +1,46 @@
+"""Test đo gen ở cửa sổ 45–55 m — hộp neo theo car_x, đúng toán tử static."""
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from scripts.measure_gen_50m import WINDOW_HI_M, WINDOW_LO_M, box_metrics_at
+
+
+def test_window_constants():
+    assert (WINDOW_LO_M, WINDOW_HI_M) == (45.0, 55.0)
+
+
+def test_box_anchored_at_car_x():
+    # cụm 5 điểm đặt depth 4,5 m (giữa lát) SAU mặt đuôi của xe @car_x = 50
+    rear = 50.0 - 3.4
+    r = rear - 4.5  # tọa độ x của cụm
+    pts = np.array([[r + d, 0.0, -1.6 + 0.8, 0, 0] for d in (0.0, 0.1, 0.2, 0.3, 0.4)], dtype=np.float64)
+    n_behind, sizes = box_metrics_at(pts, 50.0)
+    assert n_behind == 5
+    assert sizes == [5]
+
+
+def test_box_excludes_other_depth():
+    # điểm ở depth 25 m (ngoài hộp 20 m) và depth -2 m (trước mặt đuôi) bị loại
+    rear = 50.0 - 3.4
+    pts = np.array([
+        [rear - 25.0, 0.0, -0.8, 0, 0],
+        [rear + 2.0, 0.0, -0.8, 0, 0],
+    ], dtype=np.float64)
+    n_behind, sizes = box_metrics_at(pts, 50.0)
+    assert n_behind == 0 and sizes == []
+
+
+def test_box_excludes_height_and_width():
+    rear = 50.0 - 3.4
+    r = rear - 5.0
+    pts = np.array([
+        [r, 0.0, -1.6 + 0.10, 0, 0],   # dưới H_ABOVE 0,15
+        [r, 0.0, -1.6 + 1.60, 0, 0],   # trên đỉnh hộp 1,5
+        [r, 1.8, -1.6 + 0.80, 0, 0],   # ngang > 1,7
+    ], dtype=np.float64)
+    n_behind, _ = box_metrics_at(pts, 50.0)
+    assert n_behind == 0

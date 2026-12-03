@@ -399,6 +399,7 @@ def main() -> None:
                     "lateral_centre": round(centre_t, 2),
                     "half_length": half_length,
                     "n_residual": int(residual.sum()),
+                    "n_behind": int(behind.sum()),
                     "rear_by_width": rear_by_width,
                     "front_control": front_control,
                 })

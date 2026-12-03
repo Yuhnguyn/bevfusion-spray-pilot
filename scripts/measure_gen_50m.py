@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Đo vế SINH ở cửa sổ cự ly 45–55 m — đối chiếu vế thật `plume_crafter_v7_50m.jsonl`.
+
+Cùng kịch bản static QĐ14 với `measure_speed` (ego ĐỨNG YÊN, xe chạy ra xa,
+`production_table()` 54 750 tia, KHÔNG tune tham số) nhưng:
+- quỹ đạo dừng ở ~56 m (không chạy tới 200 m — cửa sổ chỉ 45–55 m);
+- không cắt `MEASURE_FRAMES` — state tích luỹ tự nhiên dọc quỹ đạo, đúng hình
+  học thật (plume lúc xe @50 m mang cả lịch sử xe đi qua 18–45 m);
+- hộp đo **neo theo `car_x` hiện tại** (bản `static_slice_cluster_sizes` neo
+  cứng `BOX_CENTRE_X_M = 20` — chỉ đúng cho cửa sổ cũ).
+
+Toán tử cụm giữ nguyên: lát Δ = 1,0 m theo độ sâu sau đuôi, DBSCAN góc
+`eps = 0,7°` / `minPts = 3`, hộp 20 m × 3,4 m × (0,15; 1,5] m.
+
+Chạy (~10–30 phút):
+    CONDA_NO_PLUGINS=true env -u PYTHONPATH PYTHONPATH=. \\
+        /opt/anaconda3/bin/python scripts/measure_gen_50m.py
+Output: `.scratch/roadspray-cal/tmp/gen_50m.json` —
+`{"<speed>": {"seed_<k>": [{"car_x": ..., "n_behind": ..., "cpf": ...}, ...]}}`
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+from pathlib import Path
+
+import numpy as np
+
+from scripts.measure_plume_size_tail import (  # noqa: E402
+    BOX_HEIGHT_M,
+    BOX_LENGTH_M,
+    BOX_WIDTH_M,
+    H_ABOVE_M,
+    ROAD_Z_M,
+    SLICE_WIDTH_M,
+    STATIC_DT_S,
+    STATIC_MIN_TAIL_RANGE_M,
+    VEHICLE_BOX_LENGTH_M,
+    _static_box,
+    _static_context,
+    production_table,
+)
+from spray.plume import PlumeConfig, inject_plume_stateful  # noqa: E402
+from spray.plume_state import PlumeState, PlumeStateConfig  # noqa: E402
+from spray.raycast import RaycastConfig, raycast_frame  # noqa: E402
+from spray.semantic_stats import (  # noqa: E402
+    ANGULAR_EPS_DEG,
+    MIN_PTS,
+    cluster_angular,
+)
+
+WINDOW_LO_M = 45.0
+WINDOW_HI_M = 55.0
+SPEEDS_KMH = (50, 60, 70, 80, 90, 100, 110, 120, 130)
+SEEDS = 8
+BACKGROUND_POINTS = 30_000
+OUT_PATH = Path(".scratch/roadspray-cal/tmp/gen_50m.json")
+
+
+def box_metrics_at(detections: np.ndarray, car_x: float) -> tuple[int, list[int]]:
+    """Số điểm trong hộp sau đuôi + kích thước cụm, hộp neo theo ``car_x``.
+
+    Y hệt `static_slice_cluster_sizes` nhưng `depth = (car_x − nửa dài hộp) − x`
+    thay vì neo cứng `BOX_CENTRE_X_M`.
+    """
+    if detections.shape[0] == 0:
+        return 0, []
+    pos = detections[:, :3].astype(np.float64)
+    x, y, z = pos[:, 0], pos[:, 1], pos[:, 2]
+    depth = (car_x - VEHICLE_BOX_LENGTH_M / 2.0) - x
+    height = z - ROAD_Z_M
+    base = (
+        (np.abs(y) <= BOX_WIDTH_M / 2.0)
+        & (height > H_ABOVE_M)
+        & (height <= BOX_HEIGHT_M)
+    )
+    behind = base & (depth >= 0.0) & (depth <= BOX_LENGTH_M)
+    n_behind = int(behind.sum())
+    if n_behind < MIN_PTS:
+        return n_behind, []
+    points = pos[behind]
+    capsules = np.floor(depth[behind] / SLICE_WIDTH_M).astype(np.int64)
+    sizes: list[int] = []
+    for capsule in np.unique(capsules):
+        members = points[capsules == capsule]
+        if members.shape[0] < MIN_PTS:
+            continue
+        labels = cluster_angular(members, eps_deg=ANGULAR_EPS_DEG,
+                                 min_pts=MIN_PTS)
+        for label in np.unique(labels[labels >= 0]):
+            sizes.append(int((labels == label).sum()))
+    return n_behind, sizes
+
+
+def measure_speed_window(speed_kmh: float, seed: int, table) -> list[dict]:
+    """Chạy quỹ đạo static tới ~56 m, trả các frame trong cửa sổ 45–55 m."""
+    config = PlumeConfig(
+        point_cloud_range=(-60.0, -20.0, -6.0, 220.0, 20.0, 6.0)
+    )
+    state = PlumeState(PlumeStateConfig())
+    speed_mps = speed_kmh / 3.6
+    step_m = speed_mps * STATIC_DT_S
+    start_x = STATIC_MIN_TAIL_RANGE_M + step_m + 0.5
+    end_x = WINDOW_HI_M + VEHICLE_BOX_LENGTH_M / 2.0 + step_m
+    n_steps = max(int(np.ceil((end_x - start_x) / step_m)) + 1, 1)
+    rng_background = np.random.default_rng(seed)
+    background = np.zeros((BACKGROUND_POINTS, 5), dtype=np.float32)
+    background[:, 0] = rng_background.uniform(-27, 27, BACKGROUND_POINTS)
+    background[:, 1] = rng_background.uniform(-27, 27, BACKGROUND_POINTS)
+    background[:, 2] = ROAD_Z_M
+
+    frames: list[dict] = []
+    sink = io.StringIO()
+    with contextlib.redirect_stdout(sink):
+        for index in range(n_steps):
+            car_x = start_x + step_m * index
+            result = inject_plume_stateful(
+                background,
+                _static_box(car_x, speed_mps),
+                _static_context(speed_kmh, index),
+                state,
+                seed=seed * 100_000 + index,
+                token=f"tail/{index}",
+                config=config,
+            )
+            ray = raycast_frame(
+                result.points_clean,
+                state.all_alive(),
+                table=table,
+                road_z_m=ROAD_Z_M,
+                rng=np.random.default_rng(seed * 777 + index),
+                config=RaycastConfig(),
+            )
+            if not (WINDOW_LO_M <= car_x <= WINDOW_HI_M):
+                continue
+            n_behind, sizes = box_metrics_at(ray.detections, car_x)
+            frames.append(
+                {"car_x": round(car_x, 3), "n_behind": n_behind,
+                 "cpf": len(sizes)}
+            )
+    return frames
+
+
+def main() -> None:
+    table = production_table()
+    out: dict[str, dict[str, list[dict]]] = {}
+    for speed in SPEEDS_KMH:
+        out[str(float(speed))] = {}
+        for seed in range(SEEDS):
+            frames = measure_speed_window(float(speed), seed, table)
+            out[str(float(speed))][f"seed_{seed}"] = frames
+            print(f"{speed} km/h seed {seed}: {len(frames)} frame trong cửa sổ",
+                  flush=True)
+    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    OUT_PATH.write_text(json.dumps(out, indent=1))
+    print(f"xong -> {OUT_PATH}")
+
+
+if __name__ == "__main__":
+    main()
