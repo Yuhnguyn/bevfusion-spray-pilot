@@ -183,27 +183,65 @@ stateless: sinh cụm ở độ sâu  d ~ profile_do(v)
 Profile độ sâu đo được **chính là** phân bố tích luỹ của vị trí cụm sau khi đã
 tính mọi hiệu ứng trôi và tan. Không cần mô phỏng lại — đo thẳng.
 
-### Bốn bước cho mỗi frame
+### 4.1 ADR-0008 đổi mẫu số của rate — và tạo ra một lỗi đơn vị
+
+`docs/adr/0008-calibration-box-factor.md` (2026-12-03) sửa
+`cluster_rate_for_speed`: mẫu số đổi từ `K_full` sang `K_box`, vì bảng
+`_CLUSTER_VISIBLE_BY_SPEED` đếm cụm **trong hộp 20 m**, không phải toàn trail.
+Rate mới: 5,89 @100 (cũ 2,87), 6,30 @130 (cũ 1,79), 3,56 @50 **không đổi**.
+
+Sửa đó đúng cho đường stateful. Nhưng nó làm lộ một lỗi đơn vị mà plan này phải
+chốt trước khi viết S1: **bảng cụm là tồn kho hộp 20 m, còn plan §3 sinh cụm
+trải 0–60 m.**
 
 ```
-1. số cụm   n ~ Poisson(N_v)            N_v chọn để tổng điểm khớp "spray/fr"
+km/h   cụm/hộp20m   mass≤20   cụm/hộp ÷ mass≤20   alive full trail
+  50            9     28,2 %                    32                 9
+  80           25     42,3 %                    59                35
+ 100           36     33,7 %                   107                74
+ 130           33     26,1 %                   126               117
+```
+
+Cột 4 *không* phải `N_v`: nó giả định 1 cụm = 1 điểm, và nó bị `mass≤20` làm
+nhiễu nặng — ở 70 km/h `mass≤20` chỉ 3,9 % nên công thức cho 513 cụm, gấp 4× ở
+130. Đó là artifact của mẫu nhỏ (12 scene/tốc độ, 6 mức nước) chứ không phải vật
+lý. `scripts/check_cluster_unit_bridge.py` in đủ 9 tốc độ để thấy chỗ vô lý.
+
+Bốn hệ quả cụ thể cho S1/S2:
+
+1. **`N_v` phải tính từ điểm, không từ bảng cụm.** `N_v = spray/fr ÷ điểm/cụm`,
+   với `điểm/cụm` đo trên raycast. Bảng cụm chỉ dùng để **kiểm chéo**: sau
+   raycast, đếm cụm trong hộp 20 m phải ra 9…36 — nếu không, profile hoặc raycast
+   sai.
+2. **Không dùng `visible_cluster_count_for_speed` để chọn `N_v`.** Hàm đó trả
+   tồn kho hộp 20 m. Dùng nó ở đây chính là lỗi lệch thước mà ADR-0008 vừa sửa,
+   chỉ đổi chiều: nạp 9…36 làm `N_v` thì `spray/fr` ra **2,4–16,8 %** đích.
+3. **`alive` toàn trail > bảng ở tốc độ cao** (2,0× @100, 3,5× @130) là đúng
+   vật lý — trail thật 33–65 m, bảng chỉ đếm 20 m đầu. Plan này không dùng đại
+   lượng đó; ghi lại để không ai "sửa" profile cho khớp `alive`.
+4. **`mass≤20` là chỉ số nhiễu nhất trong cả bảng** (3,9–42,3 %). Đừng suy bất kỳ
+   đại lượng nào từ nó; chỉ dùng làm tiêu chí nghiệm thu với ngưỡng ±15 %.
+
+### 4.2 Bốn bước cho mỗi frame
+
+```
+1. số cụm   n ~ Poisson(N_v)            N_v = spray/fr ÷ điểm/cụm (§4.1)
 2. độ sâu   d ~ Categorical(profile_v)  bốc 1 bin 2 m, rồi d = bin_left + U(0,2)
 3. vị trí   x = x_đuôi_xe_dẫn − d        y ~ N(0, σ_v), σ_v fit từ |y| đo được
 4. raycast  raycast_frame(...)          GIỮ NGUYÊN, không sửa một dòng
 ```
 
 `N_v` và `profile_v` lấy từ **cột `spray/fr` và `profile_share` của bảng §3.2**,
-tức đã tính trên frame hoạt động. Dùng cột `tổng nước` để chọn `N_v` là lặp lại
+tức đã tính trên frame hoạt động. Dùng `nước/scene` để chọn `N_v` là lặp lại
 đúng lỗi đo cũ: nó chia cho frame chết.
-
-`N_v` là số cụm, không phải số điểm. Quan hệ `điểm/cụm` phải lấy từ raycast, vì
-`p_det` và beam table quyết định bao nhiêu điểm sống sót. Cách làm: chạy raycast
-với `N_v = 1`, đo `điểm/cụm` trung bình theo tốc độ, rồi `N_v = spray/fr ÷
-điểm/cụm`. Ghi `điểm/cụm` vào S7 để lần sau không phải đoán.
 
 Bước 4 quan trọng: chỉ thay **cách sinh cụm**, không thay cách chiếu tia. Mọi
 hiệu chỉnh `p_det`, beam table, `mean_attenuation_per_m` giữ nguyên giá trị đã
 calibrate. Sửa cả raycast thì không còn biết công lao thuộc về đâu.
+
+Raycast là **cùng một hàm** cho cả hai đường. Nếu nó sinh ít điểm hơn kỳ vọng
+thì phải sửa `N_v`, không sửa raycast.
+
 
 ### `road_z` phải là tham số per-frame
 
@@ -237,12 +275,19 @@ bộ keyframe. Đo lại trên full `v1.0-trainval` trước khi train thật.
 | S1 | `StatelessPlumeConfig` + loader đọc bảng §3 | `spray/plume_stateless.py` | sai khoá ⇒ lỗi rõ, không fallback im lặng; nạp từ `docs/measurements/roadspray-dynamic-depth-targets.json`, kiểm `n_scene`, `bin_m`, `active_frac` khớp | không |
 | S2 | `inject_plume_stateless(points, boxes, *, seed, token, config, road_z_m)` | cùng file | trả `(N,5)`; `M=0` khi không có xe dẫn | không |
 | S3 | Test phân bố độ sâu khớp profile ±10 %/bin | `tests/test_plume_stateless.py` | 8 seed, CI95 ≤ 25 % | không |
-| S4 | Test 4 tiêu chí §3.2 ở 9 tốc độ | cùng file | `spray/fr`, `p50`, `p90`, `mass≤20` khớp đồng thời; **thêm** bảo toàn: tổng điểm/frame × số frame ≈ `tổng nước` ±15 % | không |
+| S4 | Test 4 tiêu chí §3.2 ở 9 tốc độ | cùng file | `spray/fr`, `p50`, `p90`, `mass≤20` khớp đồng thời; **thêm** bảo toàn: tổng điểm/frame × số frame ≈ `nước/scene` ±15 % | không |
+| S4b | Kiểm chéo đơn vị cụm với ADR-0008 | cùng file | đếm cụm trong hộp 20 m sau raycast ⇒ 9/14/20/25/31/36/35/34/33 (Crafter, ±20 %). Lệch ⇒ profile hoặc `N_v` sai đơn vị (§4.1) | không |
 | S5 | `PlumeStatelessTransform` cho mmdet3d | `spray/plume_stateless_transform.py` | không đọc cache; `shuffle=True` vô hại | không |
 | S6 | Kernel train dùng transform mới, bỏ cache | `kaggle/train_nuscenes/main.py` | smoke 40 bước không nan; `plume_points` 53–1362 theo tốc độ | **có** |
 | S7 | `docs/measurements/plume-stateless-density.md` | mới | mỗi số kèm script sinh ra nó; có cột `điểm/cụm` |
 
 S1–S5 chạy trên máy. Chỉ S6 cần Kaggle.
+
+S4b là **cổng đơn vị**: nó bắt đúng loại lỗi mà ADR-0008 vừa sửa, nhưng ở chiều
+ngược. Nếu `N_v` được nạp từ bảng cụm (9…36) thay vì suy từ `spray/fr`,
+`spray/fr` sẽ ra chỉ **2,4–16,8 %** đích (thấp nhất ở 120–130, cao nhất ở 50), và
+S4b bắt được ngay. Không có S4b thì lỗi này im lặng, đúng kiểu bug mà §1 đang cố
+loại bỏ.
 
 Nghiệm thu S4 phải kiểm **cả bốn** tiêu chí cùng lúc, không phải từng cái riêng.
 Lý do: profile và `N_v` có thể khớp từng cái nhưng sai tương quan — ví dụ nhân
@@ -295,6 +340,14 @@ tổng nước     ±15 %  — bảo toàn
    ghi chú cũ (`scripts/roadspray_static_plume_box.py:24`, ADR 0006) nói "+1 =
    cùng chiều", nhưng cột này alias với `itr_after_water` trong metadata. Đừng
    thêm lại filter theo hướng cho `dynamic` — nó sẽ loại đúng một nửa số mức nước.
+9. **ADR-0008 vừa đổi mẫu số của rate, plan này phải theo.** `K_full → K_box`
+   làm rate @100 đi 2,87 → 5,89 và `alive` toàn trail 2,0× bảng hộp 20 m @100,
+   3,5× @130. Không đụng đích §3 (đo từ dữ liệu thật), nhưng tạo ra bẫy đơn vị
+   ở §4.1: bảng cụm là tồn kho hộp 20 m, plan sinh cụm 0–60 m. S4b là cổng chặn.
+10. **ADR-0008 nói rõ "nuScenes stateless đang chạy dở ở worktree khác dùng
+    config cũ — cần đánh giá lại khi hợp nhất".** Ở nhánh này generator stateful
+    đã mang rate mới; kernel train `nuscenes-train` thì chưa. Hai bên sẽ lệch mật
+    độ 2,0× @100 đến khi hợp nhất. Ghi vào S6: kiểm `rate` trước khi chạy smoke.
 
 
 ---
@@ -317,3 +370,6 @@ tổng nước     ±15 %  — bảo toàn
    mưa to / mưa nhỏ riêng.
 6. **`object_direction` không dùng.** Đã kiểm: alias của `itr_after_water` trong
    `dynamic` (§3.4). Không đưa vào config, không làm filter.
+7. **`K_box` hay `K_full` cho stateless?** Không cái nào — stateless không có
+   "tồn kho", nó sinh thẳng theo profile. Hai hệ số đó chỉ dùng để kiểm chéo
+   (S4b) và đã được ADR-0008 chốt cho đường stateful. Đừng mang chúng vào S1.
