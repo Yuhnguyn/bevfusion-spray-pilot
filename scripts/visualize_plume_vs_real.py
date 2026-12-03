@@ -110,7 +110,7 @@ def draw_panel(ax, points: np.ndarray, labels: np.ndarray, spray_mask: np.ndarra
     ax.tick_params(colors="#cccccc", labelsize=7)
     for spine in ax.spines.values():
         spine.set_color("#444")
-    ax.set_title(title, color="#eeeeee", fontsize=9)
+    ax.set_title(title, color="#333333", fontsize=9)
     ax.set_xlabel("x dọc (m)", color="#cccccc", fontsize=7)
     ax.set_ylabel("y ngang (m)", color="#cccccc", fontsize=7)
 
@@ -195,6 +195,8 @@ def main() -> None:
 
         figure, (left, right) = plt.subplots(
             1, 2, figsize=(13.5, 5.4), facecolor="#ffffff")
+        figure.subplots_adjust(left=0.04, right=0.99, top=0.90, bottom=0.10,
+                               wspace=0.10)
         real_spray = labels == SPRAY
         draw_panel(left, points, labels, real_spray, boxes,
                    f"REAL — spray thật ({int(real_spray.sum())} điểm)", args.subsample)
@@ -212,7 +214,8 @@ def main() -> None:
                     f"{object_kmh:.0f} km/h  ·  đỏ = spray, xanh = xe, xám = nền",
                     ha="center", fontsize=8, color="#333")
         png = tmp_dir / f"frame_{position:04d}.png"
-        figure.savefig(png, dpi=110, facecolor=figure.get_facecolor())
+        figure.savefig(png, dpi=110, facecolor=figure.get_facecolor(),
+                       bbox_inches="tight", pad_inches=0.15)
         plt.close(figure)
         frames.append(png)
         if position % 10 == 0 or position == len(selected) - 1:

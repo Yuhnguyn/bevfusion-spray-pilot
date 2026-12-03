@@ -200,29 +200,29 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 
 ## SLIDE 10 — Đối chiếu: số cụm và mật độ (layout: 2 line chart to + takeaway)
 
-- **Kicker:** Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác
+- **Kicker:** Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step
 - **Tiêu đề:** Đối chiếu: số cụm và mật độ
 - **Lead (1 dòng):** Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng hộp đo 18–38 m sau mặt đuôi xe.
-- **2 chart (số từ §7b):**
-  - `[IMG chart-cpf.png]` — Số cụm/frame: thật dốc tới 80 (27,5), plateau @90–110, giảm @120–130; sinh phẳng 2,9–5,4 → thiếu 0,15–0,36×
-  - `[IMG chart-pts.png]` — Điểm/cụm p50: khớp mọi tốc độ, lệch ≤ 1 điểm
-- **Takeaway (1 dòng):** Thiếu số cụm — không thiếu điểm/cụm. Hụt ở `cluster_rate`, không phải `p_det`.
+- **2 chart (số đo lại 03/12):**
+  - `[IMG chart-cpf.png]` — Số cụm/frame: thật dốc tới 80 (27,5), plateau @90–110, giảm @120–130; sinh tăng 3,0→6,3 rồi chững → thiếu **0,20–0,37×**
+  - `[IMG chart-pts.png]` — Điểm/cụm p50: khớp tới 70 km/h; sinh **cao hơn** 1,5–3 điểm @80–130 (10,0 vs 7,0 @130)
+- **Takeaway (1 dòng):** Thiếu số cụm 0,20–0,37×. Điểm/cụm p50 nay cao hơn thật từ 80 km/h trở lên.
 - **Footer:** Phần 2 · Đối chiếu (1/2)
-- **Nguồn:** docs/measurements/generator-vs-real-features.md §7b (commit 23f2452)
+- **Nguồn:** đo lại 03/12 sau ADR-0008 (rate ÷ K_box) · `.scratch/tmp/features_dstep_9speed.json`
 
 ---
 
 ## SLIDE 11 — Đối chiếu: hình dạng và đuôi (layout: 2 line chart to + takeaway) — ✚ MỚI
 
-- **Kicker:** Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác
+- **Kicker:** Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step
 - **Tiêu đề:** Đối chiếu: hình dạng và đuôi
 - **Lead (1 dòng):** Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng hộp 18–38 m.
-- **2 chart (số từ §7b):**
-  - `[IMG chart-radius.png]` — Bán kính p50: thật tăng +70% theo tốc độ (0,46→0,78 m); sinh phẳng 0,40–0,69
-  - `[IMG chart-p95.png]` — Điểm/cụm p95 (đuôi): thật 190,6 vs sinh 80,4 @50 (2,4×); khớp @70–90; thật cao hơn @110–130
-- **Takeaway (1 dòng):** Bán kính thật tăng +70% theo tốc độ — generator phẳng. Đuôi p95: thật cao gấp 2,4× @50 km/h.
+- **2 chart (số đo lại 03/12):**
+  - `[IMG chart-radius.png]` — Bán kính p50: thật 0,46→0,78 m (+70 %); sinh cũng tăng 0,42→1,14 m nhưng **vượt thật 1,5–2,1× @90–110**
+  - `[IMG chart-p95.png]` — Điểm/cụm p95 (đuôi): thật 190,6 vs sinh 79,2 @50 (2,4×); sinh vượt lại @120 (226,2 vs 112,5 — 2,0×)
+- **Takeaway (1 dòng):** Bán kính sinh giờ cũng tăng theo tốc độ nhưng vượt thật ở 90–110; đuôi p95 lật chiều — thật nặng @50, sinh nặng @120.
 - **Footer:** Phần 2 · Đối chiếu (2/2)
-- **Nguồn:** docs/measurements/generator-vs-real-features.md §7b (commit 23f2452)
+- **Nguồn:** đo lại 03/12 sau ADR-0008 · `.scratch/tmp/features_dstep_9speed.json`
 
 ---
 
@@ -234,7 +234,7 @@ _(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải b�
 - **3 video:**
   1. `[VIDEO gen_60kmh.mp4]` — Generator, 60 km/h — ngưỡng kích hoạt, cụm thưa, sống ngắn.
   2. `[VIDEO gen_100kmh.mp4]` — Generator, 100 km/h — tốc độ đối chiếu với Fig. 4/10/11 của paper.
-  3. `[VIDEO plume_vs_real_wfh1_100kmh.mp4]` — Generator (trái) vs spray thật (phải), wfh = 1 mm, 100 km/h.
+  3. `[VIDEO plume_vs_real_wfh1_100kmh.mp4]` — Spray thật (trái) vs generator (phải), wfh = 1 mm, 100 km/h.
 - **Note:** Clip dựng từ chính code `spray/` — cùng tham số với lúc train; xem kèm 3 chart ở slide trước để nối hình với số.
 
 ---

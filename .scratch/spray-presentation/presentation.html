@@ -541,28 +541,28 @@ points_out = real_remaining + detections</div>
   <!-- 10 · PAPER VS REPO -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
-    <div class="kicker">Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác</div>
+    <div class="kicker">Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step</div>
     <h2>Đối chiếu: số cụm và mật độ</h2>
     <p class="lead">Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng hộp đo 18–38 m sau mặt đuôi xe.</p>
     <div class="chart-grid">
-      <figure><img src="chart-cpf.png" alt="Số cụm mỗi frame theo tốc độ"></figure>
-      <figure><img src="chart-pts.png" alt="Điểm mỗi cụm theo tốc độ"></figure>
+      <figure style="display:flex;align-items:center;justify-content:center;color:#77736e">Hình đang đo lại</figure>
+      <figure style="display:flex;align-items:center;justify-content:center;color:#77736e">Hình đang đo lại</figure>
     </div>
-    <div class="takeaway"><b>Thiếu số cụm — không thiếu điểm/cụm.</b> Hụt ở <code style='white-space:nowrap'>cluster_rate</code>, không phải <code style='white-space:nowrap'>p_det</code>.</div>
+    <div class="takeaway"><b>Thiếu số cụm 0,20–0,37×.</b> Điểm/cụm p50 nay cao hơn thật từ 80 km/h trở lên.</div>
     <div class="ft"><span>Phần 2 · Đối chiếu (1/2)</span><span class="pg"></span></div>
   </section>
 
   <!-- 11 · COMPARE: SHAPE & TAIL -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
-    <div class="kicker">Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác</div>
+    <div class="kicker">Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step</div>
     <h2>Đối chiếu: hình dạng và đuôi</h2>
     <p class="lead">Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng hộp 18–38 m.</p>
     <div class="chart-grid">
-      <figure><img src="chart-radius.png" alt="Bán kính cụm theo tốc độ"></figure>
-      <figure><img src="chart-p95.png" alt="Điểm mỗi cụm p95 theo tốc độ"></figure>
+      <figure style="display:flex;align-items:center;justify-content:center;color:#77736e">Hình đang đo lại</figure>
+      <figure style="display:flex;align-items:center;justify-content:center;color:#77736e">Hình đang đo lại</figure>
     </div>
-    <div class="takeaway"><b>Bán kính thật tăng +70% theo tốc độ — generator phẳng.</b> Đuôi p95: thật cao gấp 2,4× @50 km/h.</div>
+    <div class="takeaway"><b>Bán kính sinh cũng tăng 0,42→1,14 m,</b> vượt thật 1,5–2,1× @90–110. Đuôi p95: thật 2,4× @50, sinh 2,0× @120.</div>
     <div class="ft"><span>Phần 2 · Đối chiếu (2/2)</span><span class="pg"></span></div>
   </section>
 
@@ -575,9 +575,9 @@ points_out = real_remaining + detections</div>
     <div class="vid-grid">
       <figure><video src="gen_60kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 60 km/h</b> — ngưỡng kích hoạt, cụm thưa, sống ngắn</figcaption></figure>
       <figure><video src="gen_100kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 100 km/h</b> — tốc độ đối chiếu với Fig. 4/10/11 của paper</figcaption></figure>
-      <figure><video src="plume_vs_real_wfh1_100kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator (trái) vs spray thật (phải)</b> — wfh = 1 mm, 100 km/h</figcaption></figure>
+      <figure><video src="gen_120kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 120 km/h</b> — wfh = 1 mm · cùng script viz_gen</figcaption></figure>
     </div>
-    <div class="callout" style="margin-top:14px"><div><b>Đọc kèm slide trước:</b> 3 chart nối hình với số — mật độ điểm/cụm khớp, số cụm thiếu 0,22–0,36×.</div></div>
+    <div class="callout" style="margin-top:14px"><div><b>Đọc kèm slide trước:</b> 3 chart nối hình với số — số cụm thiếu 0,20–0,37×; điểm/cụm và bán kính lại vượt thật ở tốc độ cao.</div></div>
     <div class="ft"><span>Phần 2 · Generator trong chuyển động</span><span class="pg"></span></div>
   </section>
 

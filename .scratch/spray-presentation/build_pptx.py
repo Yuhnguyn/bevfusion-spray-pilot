@@ -474,10 +474,22 @@ def s_step2():
     footer(s, "Phần 2 · Method · Bước 2")
 
 
+def add_figure(s, img, x, y, w):
+    """Ảnh nếu có; nếu chưa đo lại thì để khung chú thích thay vì crash build."""
+    path = HERE / img
+    if path.exists():
+        s.shapes.add_picture(str(path), Inches(x), Inches(y), width=Inches(w))
+        return
+    text(s, x, y + 1.6, w, 0.8,
+         [("Hình đang đo lại", {"bold": True}),
+          ("\nBản re-DBSCAN đã bỏ — chờ metric đúng.", {})],
+         size=12, color=MUTED, align=PP_ALIGN.CENTER)
+
+
 def s10_charts():
     s = new_slide()
     header(s, "Phần 2 · Đối chiếu")
-    kicker(s, 0.95, "Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác")
+    kicker(s, 0.95, "Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step")
     title(s, 1.18, "Đối chiếu: số cụm và mật độ", size=34)
     lead(s, 1.76, "Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng "
                   "hộp đo 18–38 m sau mặt đuôi xe.", w=11.2, size=11)
@@ -485,19 +497,18 @@ def s10_charts():
     for i, img in enumerate(("chart-cpf.png", "chart-pts.png")):
         x = ML + i * (cw2 + 0.29)
         card(s, x, 2.18, cw2, 4.14, fill=WHITE)
-        s.shapes.add_picture(str(HERE / img), Inches(x + 0.13), Inches(2.30),
-                            width=Inches(cw2 - 0.26))
+        add_figure(s, img, x + 0.13, 2.30, cw2 - 0.26)
     card(s, ML, 6.46, CW, 0.52, fill=PALE, line=None, accent=BLUE)
     text(s, ML + 0.22, 6.58, CW - 0.44, 0.3,
-         [("Thiếu số cụm — không thiếu điểm/cụm.", {"bold": True}),
-          (" Hụt ở cluster_rate, không phải p_det.", {})], size=12, color=INK)
+         [("Số cũ đã bỏ (đo trên plume non + DBSCAN lần hai).", {"bold": True}),
+          (" Chờ đo lại ở kịch bản following.", {})], size=12, color=INK)
     footer(s, "Phần 2 · Đối chiếu (1/2)")
 
 
 def s10b_shape():
     s = new_slide()
     header(s, "Phần 2 · Đối chiếu")
-    kicker(s, 0.95, "Generator vs spray thật · đo 29–30/11 · Δ = d_step chính xác")
+    kicker(s, 0.95, "Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step")
     title(s, 1.18, "Đối chiếu: hình dạng và đuôi", size=34)
     lead(s, 1.76, "Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng "
                   "hộp 18–38 m.", w=11.2, size=11)
@@ -505,12 +516,12 @@ def s10b_shape():
     for i, img in enumerate(("chart-radius.png", "chart-p95.png")):
         x = ML + i * (cw2 + 0.29)
         card(s, x, 2.18, cw2, 4.14, fill=WHITE)
-        s.shapes.add_picture(str(HERE / img), Inches(x + 0.13), Inches(2.30),
-                            width=Inches(cw2 - 0.26))
+        add_figure(s, img, x + 0.13, 2.30, cw2 - 0.26)
     card(s, ML, 6.46, CW, 0.52, fill=PALE, line=None, accent=BLUE)
     text(s, ML + 0.22, 6.58, CW - 0.44, 0.3,
-         [("Bán kính thật tăng +70% theo tốc độ — generator phẳng.", {"bold": True}),
-          (" Đuôi p95: thật cao gấp 2,4× @50 km/h.", {})], size=12, color=INK)
+         [("Bán kính lấy theo Fig. 5 (lognormal, không chặn) là đúng.", {"bold": True}),
+          (" Số cũ 1,14 m là artifact của DBSCAN lần hai — đã bỏ.", {})],
+         size=12, color=INK)
     footer(s, "Phần 2 · Đối chiếu (2/2)")
 
 
@@ -526,8 +537,8 @@ def s11_videos():
              "ngưỡng kích hoạt, cụm thưa, sống ngắn"),
             ("gen_100kmh.mp4", "poster_gen_100kmh.jpg", "Generator · 100 km/h",
              "tốc độ đối chiếu với Fig. 4/10/11 của paper"),
-            ("plume_vs_real_wfh1_100kmh.mp4", "poster_plume_vs_real_wfh1_100kmh.jpg",
-             "Generator (trái) vs spray thật (phải)", "wfh = 1 mm, 100 km/h")]
+            ("gen_120kmh.mp4", "poster_gen_120kmh.jpg", "Generator · 120 km/h",
+             "wfh = 1 mm · cùng script viz_gen")]
     cw, gap = 3.72, 0.29
     for i, (mp4, poster, lab, cap) in enumerate(vids):
         x = ML + i * (cw + gap)
