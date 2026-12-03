@@ -179,9 +179,10 @@ def main() -> None:
             out[str(float(speed))][f"seed_{seed}"] = frames
             print(f"{speed} km/h seed {seed}: {len(frames)} frame trong cửa sổ",
                   flush=True)
-    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(out, indent=1))
-    print(f"xong -> {OUT_PATH}")
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, indent=1))
+    print(f"xong -> {out_path}")
 
 
 if __name__ == "__main__":
