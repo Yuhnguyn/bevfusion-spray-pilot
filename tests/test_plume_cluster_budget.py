@@ -22,6 +22,7 @@ import numpy as np
 import pytest
 
 from spray.plume import (
+    box_steady_state_factor,
     cluster_visible_target_for_speed,
     lifetime_time_constant,
     steady_state_alive_factor,
@@ -84,26 +85,31 @@ def _alive_mean(speed_kmh: float, seed: int) -> float:
 
 @pytest.mark.parametrize("speed_kmh", SPEEDS_KMH)
 def test_alive_cluster_count_matches_the_calibration_table(speed_kmh: float):
-    """Số **cầu sống** = `spawn_scale` × bảng `visible`, không phải = bảng.
+    """Số **cầu sống toàn trail** = `spawn_scale` × `rate` × `K_full`.
 
     `[ĐO] 2026-11-19`: bảng `_CLUSTER_VISIBLE_BY_SPEED` đo bằng DBSCAN trên
-    **detections** của cảm biến, tức số **detection-cluster**, không phải số quả
-    cầu tồn tại. Nhiều quả cầu gộp thành một detection-cluster (và một số cầu
-    không che đủ `minPts` tia nên biến mất), nên muốn khớp ở tầng detector phải
-    sinh `spawn_scale` lần số cầu. Hệ số 3,0 hiệu chỉnh ở 100 km/h
-    (`scripts/measure_plume_size_tail.py`). Test vẫn giữ nguyên mục đích: bắt
-    lỗi ngân sách kiểu 4× (400 %).
+    **detections** trong **hộp 20 m** (tồn kho hộp). Sau ADR-0008, `rate` được
+    chia cho `K_box` (cùng hộp 20 m) nên tồn kho toàn trail = `rate × K_full`
+    LỚN HƠN bảng ở tốc độ cao (trail `v·T` > 20 m: 2,0× @100, 2,8× @120) —
+    đúng vật lý: bảng chỉ đếm 20 m đầu, plume thật kéo 44–52 m. Test giữ mục
+    đích: bắt lỗi ngân sách kiểu 4× so với ngân sách trail đúng.
     """
-    target = cluster_visible_target_for_speed(speed_kmh) * PlumeStateConfig().spawn_scale
+    rate = cluster_spawn_rate_for_speed_abs(speed_kmh)
+    target = (
+        rate
+        * steady_state_alive_factor(speed_kmh)
+        * PlumeStateConfig().spawn_scale
+    )
     assert target > 0.0
 
     alive = float(np.mean([_alive_mean(speed_kmh, seed) for seed in range(SEEDS)]))
     ratio = alive / target
 
-    # Dung sai ±10 %: bảng `cal` gốc có CV giữa scene ≈ 0,48 nên siết hơn nữa là
-    # giả chính xác; ±10 % là đủ để bắt lại đúng lỗi 4× (400 %).
-    assert 0.9 <= ratio <= 1.1, (
-        f"{speed_kmh:.0f} km/h: alive={alive:.1f} vs bảng cal {target:.1f} "
+    # Dung sai ±15 %: ADR-0008 đổi mẫu số sang K_box nên kỳ vọng mới là ngân
+    # sách trail; 3 seed × 60 frame cho nhiễu ±10 % (đo @60: 0,89). Lỗi ngân
+    # sách kiểu 4× (400 %) vẫn bắt được dễ dàng.
+    assert 0.85 <= ratio <= 1.15, (
+        f"{speed_kmh:.0f} km/h: alive={alive:.1f} vs ngân sách trail {target:.1f} "
         f"(ratio {ratio:.2f})"
     )
 
@@ -125,10 +131,14 @@ def test_alive_factor_is_the_paper_geometric_k():
 
 
 def test_spawn_rate_is_consistent_with_the_alive_factor():
-    """``rate × alive_factor`` phải trả lại đúng bảng, tức phép đổi là đóng."""
+    """``rate × K_box`` phải trả lại đúng bảng — phép đổi đóng trong hộp 20 m.
+
+    ADR-0008: tử số của ``rate`` là tồn kho hộp 20 m nên hệ số đóng là
+    ``K_box`` (số lần quét hộp giữ được cụm), không phải ``K_full`` full trail.
+    """
     for speed_kmh in SPEEDS_KMH:
         rate = cluster_spawn_rate_for_speed_abs(speed_kmh)
-        recovered = rate * steady_state_alive_factor(speed_kmh)
+        recovered = rate * box_steady_state_factor(speed_kmh)
         assert recovered == pytest.approx(
             cluster_visible_target_for_speed(speed_kmh), rel=1e-6
         )

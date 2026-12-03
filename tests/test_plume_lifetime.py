@@ -55,17 +55,18 @@ def _spawn_nonempty(state, object_id, rng, context=None, **kwargs):
 
 
 def test_cluster_count_for_speed_abs_uses_the_cal_table_and_mm_water_film():
-    # Ticket 29e: visible = round(rate * K(T(wfh))), same table as the
-    # per-frame generator.
+    # Ticket 29e: visible = round(rate * K_box(T(wfh))), same table as the
+    # per-frame generator (ADR-0008: K_box — cùng hộp 20 m với bảng).
     # [ĐO] Δ=1,0 (a3_targets_static.json) — bảng cũ Δ=2,5 đã bị bỏ.
     assert cluster_count_for_speed_abs(130.0, 1.0) == 33
     assert cluster_count_for_speed_abs(100.0, 1.0) == 36
     assert cluster_count_for_speed_abs(50.0, 1.0) == 9
     assert cluster_count_for_speed_abs(40.0, 1.0) == 0
     # Passing metres by mistake gives a different count, so the unit is pinned.
-    # QĐ12: T(130,0,001mm) = 0,2 s ⇒ K = 2,5415; rate = 33,08/K(1,8s) = 1,7877
-    # ⇒ alive = 4,545 ⇒ round = 5 (trước QĐ12 là 4 vì dùng 4T/Δt+1).
-    assert cluster_count_for_speed_abs(130.0, 0.001) == 5
+    # QĐ12: T(130, 0,001 mm) = 0,2016 s. ADR-0008: rate = 33,08/K_box(T_ref 1,8 s)
+    # = 6,302; K_box(T = 0,2016) = Σ_{k=0..5} p^k (p = exp(−Δt/T) = 0,6096)
+    # = 2,433 ⇒ alive = 15,3 ⇒ round = 15 (trước ADR-0008 là 5 vì rate 1,7877).
+    assert cluster_count_for_speed_abs(130.0, 0.001) == 15
 
 
 def test_spawn_rate_is_fractional_and_uses_the_cal_table():

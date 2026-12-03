@@ -48,6 +48,7 @@ import numpy as np
 
 from spray.plume import (
     PlumeConfig,
+    box_steady_state_factor,
     cluster_rate_for_speed,
     steady_state_alive_factor,
 )
@@ -243,16 +244,12 @@ def cluster_spawn_rate_for_speed_abs(
 def cluster_count_for_speed_abs(
     v_abs_kmh: float, wfh_mm: float, vehicle_class: str = "crafter"
 ) -> int:
-    """Số cụm **còn sống trong một frame** ở trạng thái dừng.
+    """Số cụm **trong hộp 20 m một frame** ở trạng thái dừng (ADR-0008).
 
-    ``visible = round(rate × K)`` với ``K = 1/(1−exp(−Δt/T))`` [PAPER] Eq. 1 —
-    cùng bảng với :func:`spray.plume.visible_cluster_count_for_speed`, nên
-    đường stateful và generator theo frame báo cùng một số.
-    ``T = 0,02·wfh_mm·(v−50) + 0,2`` `[CODE]`. ``wfh_mm`` tính bằng milimét.
-
-    Hệ số nhân là :func:`spray.plume.steady_state_alive_factor` = ``K``:
-    :meth:`PlumeState.prune` cho cụm tan với xác suất ``1 − exp(−Δt/T)`` mỗi
-    bước.
+    ``visible = round(rate × K_box)`` — ``K_box`` là số lần quét hộp 20 m giữ
+    được cụm, cùng hộp với bảng (vì sao: `docs/adr/0008-*.md`). Đường stateful
+    và generator theo frame báo cùng một số. ``T = 0,02·wfh_mm·(v−50) + 0,2``
+    `[CODE]`. ``wfh_mm`` tính bằng milimét.
     """
     if v_abs_kmh <= ACTIVATION_SPEED_KMH or wfh_mm <= 0.0:
         return 0
@@ -260,7 +257,7 @@ def cluster_count_for_speed_abs(
     if rate <= 0.0:
         return 0
     config = PlumeConfig(water_film_height_m=wfh_mm / 1000.0)
-    visible = rate * steady_state_alive_factor(v_abs_kmh, config)
+    visible = rate * box_steady_state_factor(v_abs_kmh, config)
     return int(np.floor(visible + 0.5))
 
 

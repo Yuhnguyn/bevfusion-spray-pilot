@@ -56,6 +56,11 @@ _CLUSTER_VISIBLE_BY_SPEED: dict[str, tuple[tuple[float, float], ...]] = {
 # qua `T`. Vì sao phải neo + bất nhất với bảng: `docs/adr/decision-log.md` (29e-c).
 WFH_REF_MM = 1.0
 
+# [CHỌN] Hộp đo calibration — stock trong bảng `_CLUSTER_VISIBLE_BY_SPEED` đếm
+# trong hộp 20 m sau đuôi xe (ADR-0006 D2). `K_box` phải dùng CÙNG hộp này:
+# quy tắc "tử số và mẫu số cùng một hộp" (ADR-0008).
+CALIBRATION_BOX_LENGTH_M = 20.0
+
 # Vùng **SINH** cụm: slab ngay sau đuôi xe, dài = |v|·Δt (1,4 m @50 · 2,8 @100 ·
 # 3,6 @130), rộng 3,4 m, cao 1,5 m tính từ mặt đường. Paper chỉ nói phân bố đều
 # "in the region behind every moving object", không cho kích thước ⇒ lấy từ
@@ -185,10 +190,14 @@ def cluster_rate_for_speed(
 ) -> float:
     """Số cụm **sinh mỗi chu kỳ** ``Δt = 0,1 s`` để khớp số cụm/frame đo được.
 
-    ``rate(v) = visible_ref(v) / K(T_ref(v))`` với ``K = 1/(1−exp(−Δt/T))``
-    [PAPER] Eq. 1 — **không** chứa ``wfh``; độ ẩm chỉ tác động qua ``T`` khi
-    caller tính số cụm hiển thị. ``T_ref`` lấy tại ``WFH_REF_MM`` (1 mm) để
-    ``rate`` không đổi khi caller đổi ``wfh`` — lý do phải neo: xem
+    ``rate(v) = visible_ref(v) / K_box(v)`` với ``K_box`` = số lần quét mà
+    **hộp 20 m** giữ được cụm (ADR-0008): tử số là tồn kho hộp 20 m nên mẫu số
+    phải cùng hộp — chia ``K_full`` (full trail ``v·T``) là lệch thước, thiếu
+    0,50× @100 và 0,29× @130 km/h.
+
+    ``K_box`` **không** chứa ``wfh``; độ ẩm chỉ tác động qua ``T`` khi caller
+    tính số cụm hiển thị. ``T_ref`` lấy tại ``WFH_REF_MM`` (1 mm) để ``rate``
+    không đổi khi caller đổi ``wfh`` — lý do phải neo: xem
     `docs/adr/decision-log.md` (29e-c).
     """
     cfg = config or PlumeConfig()
@@ -196,7 +205,7 @@ def cluster_rate_for_speed(
     if visible_ref <= 0.0:
         return 0.0
     reference = replace(cfg, water_film_height_m=_REFERENCE_WATER_FILM_M)
-    k_ref = steady_state_alive_factor(speed_kmh, reference)
+    k_ref = box_steady_state_factor(speed_kmh, reference)
     return visible_ref / k_ref
 
 
@@ -205,10 +214,13 @@ def visible_cluster_count_for_speed(
     config: PlumeConfig | None = None,
     vehicle_class: str = "crafter",
 ) -> int:
-    """Số cụm **nhìn thấy trong một frame** = ``round(rate × K)`` [PAPER] Eq. 1.
+    """Số cụm **nhìn thấy trong hộp 20 m một frame** = ``round(rate × K_box)``.
 
-    Hệ số nhân :func:`steady_state_alive_factor` = ``K``, đúng bằng tuổi kỳ vọng
-    của một cụm tính theo frame (``prune`` tan theo xác suất).
+    Hệ số nhân :func:`box_steady_state_factor` = số lần quét hộp 20 m giữ được
+    cụm (ADR-0008) — cùng hộp với bảng ``_CLUSTER_VISIBLE_BY_SPEED`` nên kết
+    quả luôn trả lại đúng bảng. Tổng cụm sống toàn trail (lớn hơn ở ≥100 km/h)
+    là ``rate × steady_state_alive_factor`` — đại lượng khác, đừng dùng để so
+    bảng.
     """
     cfg = config or PlumeConfig()
     if speed_kmh <= cfg.min_speed_kmh or cfg.water_film_height_m <= 0.0:
@@ -216,7 +228,7 @@ def visible_cluster_count_for_speed(
     rate = cluster_rate_for_speed(speed_kmh, cfg, vehicle_class)
     if rate <= 0.0:
         return 0
-    visible = rate * steady_state_alive_factor(speed_kmh, cfg)
+    visible = rate * box_steady_state_factor(speed_kmh, cfg)
     return int(np.floor(visible + 0.5))
 
 
@@ -297,6 +309,37 @@ def steady_state_alive_factor(
     """
     cfg = config or PlumeConfig()
     return steady_state_factor(lifetime_time_constant(speed_kmh, cfg))
+
+
+def box_steady_state_factor(
+    speed_kmh: float, config: PlumeConfig | None = None
+) -> float:
+    """Số lần quét mà **hộp calibration 20 m** giữ được cụm (ADR-0008).
+
+    ``K_box = Σ_{k=0}^{n} exp(−k·Δt/T) = (1 − p^{n+1})/(1 − p)`` với
+    ``p = exp(−Δt/T)``, ``n = ⌊L_box/d_step⌋``:
+
+    - cụm sinh k scan trước nằm cách đuôi ``k·d_step`` (đứng nguyên trên đường,
+      xe lùi ra xa) ⇒ hộp 20 m chỉ chứa cụm trẻ hơn ``20/d_step`` scan;
+    - xác suất sống đến tuổi k đã nằm trong ``p^k`` (prune xác suất, QĐ12)
+      nên KHÔNG thêm cap ``4T`` — cap đó làm lệch 1,2 % @50 km/h.
+
+    Hai chế độ tự chuyển: @50 km/h trail (2,8 m) < hộp ⇒ ``K_box ≈ K_full``
+    (giới hạn tuổi thọ); @≥100 km/h hộp đầy trước ⇒ ``K_box < K_full`` (giới
+    hạn quá cảnh). Công thức hình học thuần của paper (``L/d_step``) chỉ đúng
+    chế độ sau — @50 km/h sai 5,7×.
+    """
+    cfg = config or PlumeConfig()
+    time_constant = lifetime_time_constant(speed_kmh, cfg)
+    if time_constant <= 0.0:
+        return steady_state_factor(time_constant)
+    speed_mps = abs(float(speed_kmh)) / 3.6
+    d_step = speed_mps * _UPDATE_CYCLE_TIME_S
+    if d_step <= 0.0:
+        return steady_state_factor(time_constant)
+    n = int(CALIBRATION_BOX_LENGTH_M / d_step)
+    p = float(np.exp(-_UPDATE_CYCLE_TIME_S / time_constant))
+    return (1.0 - p ** (n + 1)) / (1.0 - p)
 
 
 def replace_context_wfh(context, wfh_mm: float):

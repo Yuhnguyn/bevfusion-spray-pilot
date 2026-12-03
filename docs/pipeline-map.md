@@ -67,7 +67,7 @@ Các lứa cũ đóng góp (1,p,p^2,\ldots) cụm trung bình, do đó:
 K=1+p+p^2+\cdots=\frac{1}{1-e^{-\Delta t/T}}
 \]
 
-Hàm [`steady_state_factor`](../spray/plume.py#L256). Bảng calibration chứa số cụm nhìn thấy mỗi frame; nhịp sinh là `visible_ref / K`, trong [`cluster_rate_for_speed`](../spray/plume.py#L181). Bảng theo tốc độ/loại xe là [`_CLUSTER_VISIBLE_BY_SPEED`](../spray/plume.py#L26), giá trị là số đo RoadSpray static; các mốc giữa được nội suy.
+Hàm [`steady_state_factor`](../spray/plume.py#L256). Bảng calibration chứa số cụm nhìn thấy mỗi frame **trong hộp 20 m** sau đuôi xe (tồn kho hộp); nhịp sinh là `visible_ref / K_box`, trong [`cluster_rate_for_speed`](../spray/plume.py#L181) với [`box_steady_state_factor`](../spray/plume.py#L287) = số lần quét mà hộp 20 m giữ được cụm, `K_box = (1−p^{n+1})/(1−p)`, `n = ⌊20/d_step⌋` (ADR-0008: tử số và mẫu số cùng một hộp; chia `K_full` làm rate thiếu 0,50× @100 km/h). Bảng theo tốc độ/loại xe là [`_CLUSTER_VISIBLE_BY_SPEED`](../spray/plume.py#L26), giá trị là số đo RoadSpray static; các mốc giữa được nội suy.
 
 ### 3c. Vị trí vùng sinh
 

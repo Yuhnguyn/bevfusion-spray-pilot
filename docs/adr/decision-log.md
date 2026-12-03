@@ -114,3 +114,23 @@ Bảng tra tài liệu lỗi thời (cấp S1–S5): `docs/adr/0007-superseded-c
   hơn sai số mẫu. Mọi claim từ bảng đọc cùng dải này.
 - **Golf chưa hiệu chỉnh:** chưa có phép đo static `Δ=1,0` cho Golf; giá trị Golf trong code vẫn
   là `Δ=2,5` cũ ⇒ không phải cùng chuẩn.
+
+## ADR-0008 · 2026-12-03 · rate chia K_box (hộp 20 m) thay vì K_full (full trail)
+
+- **Trước:** `rate = visible_ref / K_full` với `K_full = 1/(1−exp(−Δt/T))` — tích luỹ full trail
+  `v·T`. Nhưng `visible_ref` là tồn kho đếm trong **hộp 20 m** (ADR-0006 D2) ⇒ lệch thước:
+  rate bị nạp thấp 0,50× @100 và 0,29× @130 km/h. Dấu hiệu đã có từ trước: cột "sống trong hộp
+  20 m" trong `generator-vs-spray.md` §2 sụp đúng `rate × K_box` ở ≥90 km/h.
+- **Sau:** `rate = visible_ref / K_box`, `K_box = (1−p^{n+1})/(1−p)`, `p = exp(−Δt/T)`,
+  `n = ⌊20/d_step⌋` — tử số và mẫu số cùng một hộp. @50 km/h `K_box ≈ K_full` (trail 2,8 m <
+  hộp, giới hạn tuổi thọ) nên rate không đổi; @≥100 giới hạn là quá cảnh. Không thêm cap `4T`
+  (prune đã là xác suất từ QĐ12; cap làm lệch 1,2 % @50).
+- **Cách hiểu:** tồn kho (stock) trong hộp chỉ đổi thành tốc độ sinh (flow) khi chia cho số
+  lần quét mà ĐÚNG hộp đó tích được — nhị thức stock/flow của paper §III-B ("divided by the
+  length ratio of the spray region to the distance the object traveled during one scan"),
+  tổng quát hoá cho trường hợp cụm chết trước khi ra khỏi hộp.
+- **Bảng rate mới:** 3,56 @50 (không đổi) · 5,89 @100 · 6,30 @130 (mốc đo; giữa nội suy).
+  `alive` full trail giờ lớn hơn bảng ở tốc độ cao (2,0× @100) — đúng vật lý (bảng chỉ đếm
+  20 m đầu; plume thật 44–52 m).
+- **Cần làm theo:** đo lại bảng generator-vs-spray với rate mới (phần thiếu hụt còn lại thuộc
+  tầng toán tử); nuScenes stateless đang chạy với config cũ — đánh giá lại khi hợp nhất.
