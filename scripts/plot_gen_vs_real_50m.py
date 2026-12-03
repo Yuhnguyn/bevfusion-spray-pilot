@@ -213,9 +213,9 @@ def main() -> None:
         "",
         "## Caveat",
         "",
-        "1. **Mẫu mỏng**: cửa sổ 45–55 m chỉ có 25–69 frame thật/tốc độ "
-        "(9 bag receding); sinh 8 seed × 2–10 frame/tốc độ ⇒ CI95 rộng hơn "
-        "bảng 18–38 m.",
+        "1. **Mẫu mỏng**: cửa sổ 45–55 m chỉ có 8–24 frame thật/tốc độ "
+        "(3 bag receding itr=1/tốc độ); sinh 8 seed × 2–10 frame/tốc độ ⇒ CI95 "
+        "rộng hơn bảng 18–38 m (9 bag, 25–69 frame).",
         "2. **Độ phân giải góc**: DBSCAN 0,7° @50 m ≈ 0,61 m ngang (vs 0,24 m "
         "@20 m) + mật độ điểm giảm theo r² ⇒ cụm dễ gộp/rớt minPts — ảnh "
         "hưởng **cả hai vế như nhau** (cùng toán tử).",
