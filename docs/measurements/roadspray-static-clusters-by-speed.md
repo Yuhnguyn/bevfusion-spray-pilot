@@ -175,8 +175,10 @@ protocol D2-chặt đứng được: số dẫn từ static **tái lập đượ
 
 ## 9.3 Hệ quả
 
-- Bảng calibration `_CLUSTER_VISIBLE_BY_SPEED` (Crafter) được dựng từ cột Δ = 1,0:
-  9,04 @50 · 35,86 @100 · 33,08 @130, nội suy tuyến tính 6 mốc còn lại.
+- Bảng calibration `_CLUSTER_VISIBLE_BY_SPEED` (Crafter) hiện tại (ADR-0009) **không còn**
+  dùng trực tiếp cột Δ=1,0/18–38 của tài liệu này: 70–110 lấy từ phép đo **itr=1, dải
+  26–30 m**; 50/60 lấy từ paper Fig. 4 (rate sinh mỗi scan); 120/130 là mô hình bão hoà.
+  Các số 9,04 / 35,86 / 33,08 là **bản 18–38 m trước đó**, đã bị thay.
 - Bảng Golf **chưa có phép đo static Δ = 1,0 tương ứng**; các giá trị Golf trong code vẫn
   là Δ = 2,5 cũ ⇒ **chưa validate, A3 không dùng tới**; nếu sau này dùng Golf phải đo lại.
 - Cột Δ = 2,5/6,0 chỉ còn dùng làm **dải bất định định nghĩa vùng** (±30–40 %), không dùng

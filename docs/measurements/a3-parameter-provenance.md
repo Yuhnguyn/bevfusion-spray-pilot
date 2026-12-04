@@ -11,8 +11,8 @@
 > |---|---|---|---|
 > | `_CLUSTER_RADIUS_MEDIAN_BY_SPEED` | 0,70/0,60/0,60/0,45/… (Δ=2,5) · `CẦN ĐO LẠI` | **KHÔNG CÒN.** Thay bằng hằng số `RADIUS_MEDIAN_M = 0.3012` (= e^−1,2, paper Fig. 5) | `a0be065` |
 > | `RADIUS_SIGMA` | 0,97 · `CẦN ĐO LẠI` | **0,8** — paper nguyên văn "µ = −1.2 and σ = 0.8" | `a0be065` |
-> | `RADIUS_MAX_M` | 1,0 m (`[CODE]` dee.cpp) | **`float("inf")`** — paper không clip; trần 2,0 cũ là `[CHỌN]` của repo, đã bỏ | `a0be065` |
-> | `_CLUSTER_VISIBLE_BY_SPEED` | Crafter 5,98…22,24 (Δ=2,5) · `CẦN ĐO LẠI` | **ĐÃ ĐỔI SANG Δ=1,0**: 9,04 @50 · 35,86 @100 · 33,08 @130, 6 mốc còn lại nội suy tuyến tính | không rõ commit |
+> | `RADIUS_MAX_M` | 1,0 m (`[CODE]` dee.cpp) | **`1.937`** — cap p99 (QĐ15, 2026-12-04); paper không clip, real max 1,787 m | `a0be065` + QĐ15 |
+> | `_CLUSTER_VISIBLE_BY_SPEED` | Crafter 5,98…22,24 (Δ=2,5) · `CẦN ĐO LẠI` | **ADR-0009**: 70–110 từ 26–30 m `itr=1`; 50/60 paper Fig. 4; 120/130 mô hình. Bảng: 0 / 12,9 / 38,1 / 42,9 / 45,3 / 46,6 / 47,3 / 47,6 / 47,8 | ADR-0009 |
 > | `_count_for_distance` `(r/r_median)²` | bậc 2 · `CẦN ĐO LẠI` | **KHÔNG CÒN trong code** | — |
 > | `LATERAL_CLAMP_M` | 2,43 m từ `cal` = SSPP · `CẦN ĐO LẠI — vi phạm D2` | **KHÔNG CÒN trong code** | — |
 > | `diffusion_alpha` | còn trong bảng B | **ĐÃ XOÁ HOÀN TOÀN** | `d9646ec` |
@@ -24,7 +24,7 @@
 >
 > ```bash
 > grep -nE 'RADIUS_SIGMA|RADIUS_MAX_M|RADIUS_MEDIAN_M' spray/plume_state.py | head -3
-> # kỳ vọng: 0.8  /  float("inf")  /  0.3012
+> # kỳ vọng: 0.8  /  1.937  /  0.3012
 > grep -c '_CLUSTER_RADIUS_MEDIAN_BY_SPEED' spray/plume_state.py   # 0
 > ```
 
@@ -50,13 +50,13 @@ một số tham số "trông như tham số plume" **không thể** ảnh hưở
 
 | Tham số | File:dòng | Giá trị hiện tại | Nguồn | Nhãn |
 |---|---|---|---|---|
-| `_CLUSTER_VISIBLE_BY_SPEED` | `plume.py:36-59` | Crafter 5,98…22,24; Golf 4,73…25,18 (cụm/frame) | RoadSpray **static** DBSCAN 0,7°/minPts 3 — lát **Δ=1,0 m** (`roadspray-static-clusters-by-speed.md` §4, charter §1.3) | **ĐÃ SỬA**: đích 9,04 / 35,86 / 33,08 (`a3_targets_static`), 6 mốc còn lại nội suy tuyến tính |
+| `_CLUSTER_VISIBLE_BY_SPEED` | `plume.py:26-50` | Crafter 0 / 12,9 / 38,1 / 42,9 / 45,3 / 46,6 / 47,3 / 47,6 / 47,8; Golf 4,73…25,18 | 70–110 RoadSpray static 26–30 m `itr=1`; 50/60 paper Fig. 4; 120/130 mô hình (ADR-0009) | **ADR-0009** |
 | `WFH_REF_MM` | `plume.py:65` | 1,0 mm | paper §III-B `L556-557`: “0.5 mm, 0.75 mm and 1.0 mm for moist, partially covered, and fully covered”; chọn 1,0 làm mức chuẩn = `[CHỌN]` | HỢP LỆ |
 | `_UPDATE_CYCLE_TIME_S` | `plume.py:70` | 0,1 s | paper `L643-644`: “∆t = 100 ms”; VLP-32 profile `update_cycle_time` | HỢP LỆ |
 | `ACTIVATION_SPEED_KMH` | `plume_state.py:67` | 40,0 km/h | `[CODE]` `DetectionEnvironmentalEffects.cpp:502,554`; paper nói spray xuất hiện từ 50 km/h (`L298-299`) nhưng bảng visible trả 0 dưới 50 nên ngưỡng 40 không tạo cụm | HỢP LỆ |
 | `cluster_count_velocity_offset_kmh` | `plume.py:117` | 50,0 km/h | `[CODE]` profile `num_clusters_velocity_offset_kmh`; campaign paper 50–130 km/h (`L298-303`) | HỢP LỆ |
 | `lifetime_water_film_coeff` / `lifetime_base_s` | `plume.py:119-120` | 0,02 / 0,2 s | `[CODE]` `dee.cpp:530`; paper chỉ định nghĩa `T` qua Fig. 6 (`L548-552`), **không** cho công thức | HỢP LỆ `[CODE]` |
-| `lifetime_max_age_factor` | `plume.py:122`; `plume_state.py:73` | 4,0 | `[CODE]` `dee.cpp:446`; paper Eq. 1 mô tả tan xác suất, cắt cứng 4T là `[CODE]` | HỢP LỆ `[CODE]` |
+| `lifetime_max_age_factor` | `plume_state.py:73` | 12,0 | QĐ12: prune xác suất `exp(−Δt/T)`; 12·T chỉ là trần số học (`exp(−12)=6e−6`) | HỢP LỆ `[CHỌN]` |
 | `LIFETIME_SIGMA_S` | `plume_state.py:71` | 0,2 s | `[CODE]` profile `std_time_constant = 0.2` (`openmsl-sl-1-2-deep-dive.md:345`) | HỢP LỆ |
 | ~~`_CLUSTER_RADIUS_MEDIAN_BY_SPEED`~~ **ĐÃ XOÁ** (`a0be065`) | `plume_state.py:90-100` (cũ) | 0,70 / 0,60 / 0,60 / 0,45 / 0,53 / 0,48 / 0,49 / 0,56 / 0,66 m | RoadSpray static `r50` nhưng **cột Δ=2,5 m** (khớp `a3_targets_static["50_2.5"].r50=0,702`, `100_2.5=0,478`, `130_2.5=0,657`) | **CẦN ĐO LẠI**: cột Δ=1,0 là 0,349 / 0,292 / 0,311 (charter §1.3 đã ký Δ=1,0 là chuẩn) |
 | `RADIUS_SIGMA` **= 0,8** (`a0be065`) | `plume_state.py:78` | 0,97 (cũ) | static `rsig` Δ=2,5 @100 km/h (`a3_targets_static["100_2.5"].rsig = 0,970`); Δ=1,0 cho 0,754 / 0,727 / 0,714 | **CẦN ĐO LẠI** — và comment ngay trên ghi “paper 0,8”: xem §4.1 |
@@ -204,7 +204,7 @@ Ba sai lệch của lognormal bán kính so với paper Fig. 5 đã được s�
 | Sai lệch | Trước | Sau | Nguồn |
 |---|---|---|---|
 | `RADIUS_SIGMA` | 0,72 | **0,8** | `[PAPER]` Fig. 5 nguyên văn: “µ = −1.2 and σ = 0.8”. Số 0,720 là **σ của phép đo RoadSpray `*_static`**, không phải σ của paper; `sspp-cluster-radius-by-speed.md` §3 mục 2 đã ghi σ đo (1,67) bị phồng bởi chuỗi đã gộp nên không so được với paper |
-| `RADIUS_MAX_M` | 2,0 m | **`inf`** | `[PAPER]` §III-B không đặt trần. Comment cũ biện minh “cắt ~0,1 % đuôi” là **sai số học**: với σ=0,72 thì `P(r>2,0) = 0,43 %`; với σ=0,8 là 0,90 % |
+| `RADIUS_MAX_M` | 2,0 m | **1,937 m** | `[CHỌN]` QĐ15: cap p99 của lognormal paper (`exp(−1.2+2.326·0.8)`), vì real RoadSpray static max = 1,787 m; paper không đặt trần. Cap cắt ~1 % đuôi |
 | `RADIUS_MEDIAN_M` | 0,31 | **0,3012** | `[PAPER]` `e^−1.2 = 0,3012 m` (`RADIUS_MU = −1.2` giữ nguyên, `log(0.3012) = −1.2` nên hai hằng số nhất quán) |
 
 `[ĐO]` — hệ quả đo trên scene `Crafter_dynamic/0060` (100 km/h) và `0096` (130 km/h), 50 frame,

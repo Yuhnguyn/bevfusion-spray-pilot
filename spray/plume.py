@@ -9,13 +9,13 @@ import numpy as np
 from spray.plume_context import sample_wfh_mm
 from spray.wet_ground import WetGroundConfig, apply_wet_ground
 
-# [ĐO] Cụm/frame trên RoadSpray `*_static` — nguồn calibration độc lập của ADR-0006 D2
-# (DBSCAN 0,7° / minPts 3, lát chuẩn thức Δ = 1,0 m).
+# Cụm/frame: 70–110 đo trên RoadSpray `*_static` ([ĐO], ADR-0006 D2); 50/60 lấy
+# paper Fig. 4; 120/130 mô hình. DBSCAN 0,7° / minPts 3, lát Δ = 1,0 m.
 #
 # Đơn vị = số cụm **nhìn thấy** trong một frame; `rate` = bảng / K (xem
-# cluster_rate_for_speed). Mốc 50/100/130 đo trực tiếp trên
-# `.scratch/roadspray-cal/tmp/a3_targets_static.json` (key `"{v}_1.0"`, field `cpf`:
-# 9,04 / 35,86 / 33,08); 6 mốc 10 km/h còn lại nội suy tuyến tính.
+# cluster_rate_for_speed). ADR-0009: 70–110 đo trên frame `itr_after_water = 1`
+# tại dải 26–30 m; 50/60 lấy từ paper Fig. 4 (rate sinh mỗi scan); 120/130 là
+# [MÔ HÌNH]. Lý do tách low-speed: xem ADR-0009 §"Sửa low-speed".
 #
 # Dải bất định **±30–40 %** do định nghĩa vùng (Δ từ 1,0 → 6,0 m), không phải do mẫu —
 # cổng B phải đọc cùng dải này.
@@ -25,18 +25,20 @@ from spray.wet_ground import WetGroundConfig, apply_wet_ground
 # (ADR-0006 D2).
 _CLUSTER_VISIBLE_BY_SPEED: dict[str, tuple[tuple[float, float], ...]] = {
     "crafter": (
-        # Đích cụm/frame, lát Δ=1,0 m [ĐO]: 9,04 @50 · 35,86 @100 · 33,08 @130
-        # (a3_targets_static.json, đo trên plume_crafter_v5.jsonl, lọc
-        # 18 ≤ car_range ≤ 38 m). 6 mốc còn lại nội suy tuyến tính.
-        (50.0, 9.04),
-        (60.0, 14.40),
-        (70.0, 19.77),
-        (80.0, 25.13),
-        (90.0, 30.50),
-        (100.0, 35.86),
-        (110.0, 34.93),
-        (120.0, 34.01),
-        (130.0, 33.08),
+        # Đích cụm/frame, lát Δ=1,0 m [ĐO] — ADR-0009: chỉ frame itr_after_water = 1
+        # (khớp wfh neo 1,0 mm), 81 bag Crafter_static, dải 26–30 m (paper đo ở 25 m).
+        # 70–110 là [ĐO] từ dải 26–30 m; 50/60 lấy từ paper Fig. 4 — rate sinh
+        # mỗi scan (0 / 3,0) — vì fit hộp 20 m phồng ở low speed (ADR-0009).
+        # Mô hình bão hoà cho 70–130: N0=11,13 · N∞=47,98 · τ=15,17 km/h.
+        (50.0, 0.0),      # [PAPER] Fig. 4: rate 0
+        (60.0, 12.90),    # [PAPER] Fig. 4: rate 3,0 × K_box 4,296
+        (70.0, 38.12),
+        (80.0, 42.88),
+        (90.0, 45.34),
+        (100.0, 46.62),
+        (110.0, 47.27),
+        (120.0, 47.61),  # [MÔ HÌNH]
+        (130.0, 47.79),  # [MÔ HÌNH]
     ),
     "golf": (
         (50.0, 4.73),
@@ -171,11 +173,13 @@ def _visible_table(vehicle_class: str) -> tuple[np.ndarray, np.ndarray]:
 def cluster_visible_target_for_speed(
     speed_kmh: float, vehicle_class: str = "crafter"
 ) -> float:
-    """Cụm/frame **nhìn thấy** đo trên ``cal``, nội suy tuyến tính theo tốc độ.
+    """Cụm/frame **nhìn thấy** trong hộp 20 m, nội suy tuyến tính theo tốc độ.
 
-    Bảng ``_CLUSTER_VISIBLE_BY_SPEED``. Đường cong không đơn
-    điệu nên chỉ nội suy giữa các mốc 10 km/h, không fit hàm. Dưới mốc 50 km/h
-    không có số đo ⇒ 0; trên 130 km/h giữ giá trị mốc cuối.
+    Bảng ``_CLUSTER_VISIBLE_BY_SPEED`` (ADR-0009): 70–110 là ``[ĐO]`` tại dải
+    26–30 m; 50/60 lấy từ paper Fig. 4 (rate sinh mỗi scan); 120/130 là
+    ``[MÔ HÌNH]`` từ fit bão hoà. Chỉ nội suy giữa các mốc 10 km/h, không fit
+    lại tại đây. Dưới mốc 50 km/h không có số đo ⇒ 0; trên 130 km/h giữ giá trị
+    mốc cuối.
     """
     speeds, visible = _visible_table(vehicle_class)
     if speed_kmh < speeds[0]:

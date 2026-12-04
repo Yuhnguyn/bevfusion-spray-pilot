@@ -134,3 +134,33 @@ Bảng tra tài liệu lỗi thời (cấp S1–S5): `docs/adr/0007-superseded-c
   20 m đầu; plume thật 44–52 m).
 - **Cần làm theo:** đo lại bảng generator-vs-spray với rate mới (phần thiếu hụt còn lại thuộc
   tầng toán tử); nuScenes stateless đang chạy với config cũ — đánh giá lại khi hợp nhất.
+
+## ADR-0009 · 2026-12-04 · bảng cụm/frame itr=1 tại 26–30 m + low-speed Fig. 4 + mô hình bão hoà 120/130
+
+- **Trước:** bảng trộn `itr_after_water` 1/3/5, trong khi `rate` neo tại wfh = 1,0 mm (itr=1)
+  ⇒ lệch điều kiện ẩm. Bản nháp 18–38 m còn trộn thành phần cự ly: 120/130 chỉ có frame
+  30–38 m nên mean bị kéo xuống, tạo "cú tụt" giả.
+- **Sau:** chỉ frame `itr_after_water == 1`, dải `26 ≤ car_range < 30` m (paper đo ở 25 m),
+  hộp 20 m (phủ 2,5–26,5 m; hộp 25 m sẽ vượt qua cảm biến). **70–110** là `[ĐO]`;
+  **50/60** lấy từ paper Fig. 4 — rate sinh mỗi scan 0 / 3,0 → `N` 0 / 12,9; **120/130** là
+  `[MÔ HÌNH]` từ fit bão hoà `N0 = 11,13 · N∞ = 47,98 · τ = 15,17 km/h`.
+- **Vì sao low-speed Fig. 4:** fit 26–30 m là **stock hộp 20 m**, phồng ở low speed
+  (cộng 8–14 lát 1 m); Fig. 4 là **số cụm sinh mỗi scan** và đường đứt là linear
+  approximation dùng hiệu chuẩn. Visualize @60 dày hơn hẳn spray thật.
+- **Vì sao mô hình:** 120/130 không có frame nào trong dải; nội suy tuyến tính vi phạm trần
+  quá cảnh `v·T > 20 m`. AIC bão hoà 24,8 < bậc 2 28,4 < tuyến tính 31,1.
+- **Hệ quả:** rate 0 / 3,0 @50/60; 70–130 tăng +30…+93 % so với bảng trộn itr; radius cap
+  1,937 m (QĐ15); `build_plume_cache.py` phải chạy lại. Golf giữ nguyên (chưa đo itr=1).
+- **Không được làm:** đổi hộp 20 m mà không đổi `K_box` + đo lại; nội suy tay 120/130;
+  refit bảng cho khớp nghiệm thu.
+
+## QĐ15 · 2026-12-04 · trần bán kính cụm = p99 (1,937 m)
+
+- **Trước:** `RADIUS_MAX_M = inf` — đúng paper Fig. 5 (không clip), nhưng model
+  sinh đuôi 2–3,4 m; visualize 120 km/h thấy blob rất to.
+- **Sau:** cap tại **p99 của lognormal paper** = `exp(−1.2 + 2.326·0.8) = 1,937 m`.
+- **Vì sao:** dữ liệu thật RoadSpray static (itr=1, 26–30 m, n=2165 cụm) có
+  `max r = 1,787 m`, `P(r > 1,94) = 0` ⇒ đuôi >1,94 m của model không có tương
+  ứng thật. Cap cắt ~1 % số cụm, không cắt cụm thật nào.
+- **Căn cứ:** `[CHỌN]` (paper không đặt trần); số thật từ
+  `plume_crafter_v5.jsonl`.

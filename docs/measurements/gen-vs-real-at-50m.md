@@ -1,5 +1,12 @@
 # Generator vs spray thật @ cự ly 50 m — Crafter, 9 tốc độ
 
+> ⚠️ **Tài liệu lịch sử — không còn là trạng thái hiện tại (2026-12-04).**
+> Bảng dưới đây đo bằng **bảng rate trộn itr** trước ADR-0009, chưa có radius cap.
+> Hiện tại: 50/60 lấy paper Fig. 4, 70–110 từ 26–30 m `itr=1`, 120/130 mô hình,
+> radius cap 1,937 m. Xem ADR-0009 + `docs/measurements/gen-vs-real-18-38.md` §8.9.
+> Không dùng các số dưới đây để so trực tiếp Fig. 11b (paper đo ở 50 m; pipeline
+> này chưa tái lập được — xem caveat bên dưới).
+
 Ngày: 2026-12-03 · Cửa sổ: car centre 45–55 m · itr_after_water = 1 (khớp wfh = 1,0 mm vế sinh) · Δ = 1,0 m · hộp 20 m sau đuôi, rộng 3,4 m, cao (0,15; 1,5] m · cùng toán tử hai vế (DBSCAN góc 0,7°/minPts 3).
 
 | km/h | cụm/frame thật | cụm/frame sinh | det/frame thật | det/frame sinh | tỉ lệ cpf sinh/thật | frame thật (bag) |

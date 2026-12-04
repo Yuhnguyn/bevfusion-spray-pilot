@@ -39,15 +39,16 @@ def test_box_factor_transit_limited_at_high_speed():
     # @100: T = 1,2 s; d_step = 2,778 m; n = ⌊20/2,778⌋ = 7
     # K_box = (1 − exp(−8·Δt/T)) / (1 − exp(−Δt/T)) = 6,086
     assert box_steady_state_factor(100.0) == pytest.approx(6.086, rel=1e-3)
-    # @130: T = 1,8 s; d_step = 3,611 m; n = 5 ⇒ K_box = 5,249
-    assert box_steady_state_factor(130.0) == pytest.approx(5.249, rel=1e-3)
+    # @130: T = 1,8 s; d_step = 3,611 m; n = 5 ⇒ K_box = 5,245
+    assert box_steady_state_factor(130.0) == pytest.approx(5.245, rel=1e-3)
 
 
 def test_rate_uses_the_box_factor():
-    # rate mới = cpf / K_box: 3,557 @50 (không đổi) · 5,893 @100 · 6,302 @130
-    assert cluster_rate_for_speed(50.0) == pytest.approx(9.04 / 2.5415, rel=1e-3)
-    assert cluster_rate_for_speed(100.0) == pytest.approx(5.893, rel=1e-3)
-    assert cluster_rate_for_speed(130.0) == pytest.approx(6.302, rel=1e-3)
+    # rate = cpf / K_box (ADR-0008 + bảng của ADR-0009):
+    # 0 @50 (paper Fig. 4) · 7,661 @100 · 9,111 @130
+    assert cluster_rate_for_speed(50.0) == 0.0
+    assert cluster_rate_for_speed(100.0) == pytest.approx(7.661, rel=1e-3)
+    assert cluster_rate_for_speed(130.0) == pytest.approx(9.111, rel=1e-3)
 
 
 def test_rate_times_box_factor_recovers_the_table():
@@ -63,9 +64,9 @@ def test_visible_count_still_reports_the_table():
     """`cluster_count_for_speed` là số cụm trong hộp — không đổi sau sửa."""
     from spray.plume import cluster_count_for_speed
 
-    assert cluster_count_for_speed(50.0) == 9
-    assert cluster_count_for_speed(80.0) == 25
-    assert cluster_count_for_speed(100.0) == 36
+    assert cluster_count_for_speed(50.0) == 0
+    assert cluster_count_for_speed(80.0) == 43
+    assert cluster_count_for_speed(100.0) == 47
     assert cluster_count_for_speed(39.0) == 0
 
 
@@ -73,7 +74,7 @@ def test_alive_total_exceeds_box_stock_at_high_speed():
     """Hệ quả vật lý: alive TỔNG = rate × K_full > tồn kho hộp @≥100 km/h.
 
     Trail thật @100 = 33 m > hộp 20 m ⇒ tổng cụm sống (~72) phải lớn hơn tồn
-    kho hộp (35,86) — generator giờ mô phỏng đúng plume dài, không nhồi cả
+    kho hộp (37,23) — generator giờ mô phỏng đúng plume dài, không nhồi cả
     trail vào hộp.
     """
     for v in (100.0, 130.0):

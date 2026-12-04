@@ -87,28 +87,29 @@
 
 - **Kicker:** 02 · Cluster generation
 - **Tiêu đề:** Sinh cụm — neo vào bảng đo
-- **Lead:** Số cụm **nhìn thấy trong một frame** lấy từ bảng đo RoadSpray static (Δ = 1,0 m, lọc 18–38 m). Vị trí rải đều trong slab sau đuôi xe; bán kính lognormal.
+- **Lead:** Số cụm **nhìn thấy trong một frame** (hộp 20 m): 70–110 đo RoadSpray static ở 26–30 m, `itr=1`; 50/60 lấy paper Fig. 4; 120/130 mô hình. Vị trí rải đều trong slab sau đuôi xe; bán kính lognormal, cap p99 **1,937 m**.
 - **Bảng đo đích (crafter, cụm/frame) [ĐO]:**
 
 | km/h      |  50 |   60 |   70 |   80 |   90 |  100 |  110 |  120 |  130 |
 | --------- | --: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| cụm/frame | 9,0 | 14,4 | 19,8 | 25,1 | 30,5 | 35,9 | 34,9 | 34,0 | 33,1 |
+| cụm/frame | 0,0 | 12,9 | 38,1 | 42,9 | 45,3 | 46,6 | 47,3 | 47,6 | 47,8 |
 
-_(50/100/130 đo trực tiếp; 6 mốc giữa nội suy tuyến tính. Dải bất định ±30–40% theo định nghĩa vùng — không đọc như số chính xác.)_
+_(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. Hộp 20 m, wfh 1,0. Dải bất định ±30–40% theo định nghĩa vùng.)_
 
-- **Vì sao có công thức rate (giải thích):** bảng đo là số cụm **đang sống** (trạng thái dừng), còn generator sinh cụm theo **nhịp mỗi chu kỳ 0,1 s**. Cụm sống trung bình `T` giây, mỗi chu kỳ tan với xác suất `1 − e^(−Δt/T)` ⇒ ở trạng thái dừng, số cụm sống = `rate × K` với `K = 1/(1−e^(−Δt/T))` [PAPER Eq. 1]. Muốn số cụm nhìn thấy khớp bảng ⇒ phải sinh `rate = N_visible(v) / K` cụm mỗi chu kỳ.
-  _Ví dụ @100 km/h, wfh = 1 mm: `T = 1,2 s` ⇒ `K ≈ 12,5` ⇒ `rate ≈ 35,9 / 12,5 ≈ 2,9` cụm/chu kỳ._
+- **Vì sao có công thức rate (giải thích):** bảng đo là **tồn kho trong hộp 20 m** (trạng thái dừng), còn generator sinh cụm theo **nhịp mỗi chu kỳ 0,1 s**. Cụm sống trung bình `T` giây, mỗi chu kỳ tan với xác suất `1 − e^(−Δt/T)`; hộp 20 m chỉ giữ được `n = ⌊20/d_step⌋` scan ⇒ tồn kho = `rate × K_box` [ADR-0008]. Muốn khớp bảng ⇒ sinh `rate = N_visible(v) / K_box` cụm mỗi chu kỳ.
+  _Ví dụ @100 km/h, wfh = 1 mm: `T = 1,2 s`, `K_box ≈ 6,09` ⇒ `rate ≈ 46,6 / 6,09 ≈ 7,7` cụm/chu kỳ._
 - **Bullets (3):**
   - `rate` neo tại wfh tham chiếu **1 mm** — không phụ thuộc wfh của frame; wfh chỉ đổi `T`
   - `rate` giữ **phân số**, cộng dồn phần lẻ (`_spawn_credit`) — làm tròn lệch 30–44% ở tốc độ thấp
   - Slab dài |v|·Δt (1,4 m @50 · 2,8 @100 · 3,6 @130), rộng 3,4 m, cao 1,5 m
 - **Công thức:**
   ```
-  rate = N_visible(v) / K,  K = 1 / (1 − e^(−Δt/T))
-  r ~ 0,3012 · e^(0,8·Z),  Z ~ N(0,1)
+  rate = N_visible(v) / K_box
+  K_box = (1 − p^(n+1)) / (1 − p),  p = e^(−Δt/T),  n = ⌊20/d_step⌋
+  r ~ min(0,3012 · e^(0,8·Z), 1,937),  Z ~ N(0,1)
   p ~ Uniform(slab sau đuôi xe)
   ```
-- **Nguồn:** spray/plume.py:26 (bảng) · :181 · spray/plume_state.py:222
+- **Nguồn:** spray/plume.py:26 (bảng) · :190 · spray/plume_state.py:225
 - `[HÌNH CỐ ĐỊNH]` SVG: spawn slab, L = |v|·Δt, ego.
 
 ---

@@ -77,12 +77,13 @@ RADIUS_MU = -1.2
 # docs/measurements/sspp-cluster-radius-by-speed.md §3 mục 2: σ đo bị phồng bởi
 # các chuỗi đã gộp nên không so được với số paper.)
 RADIUS_SIGMA = 0.8
-# [PAPER] Paper §III-B KHÔNG đặt trần cho r_cl — nguyên văn "The parameters of the
-# distribution are µ = −1.2 and σ = 0.8 as an example", không có clip. Trần 2,0 m
-# trước đây là [CHỌN] của repo, biện minh bằng "cắt ~0,1 % đuôi" — sai số học
-# (với σ=0,72 thì P(r>2,0) = 0,43 %; với σ=0,8 là 0,90 %). Giữ hằng số = inf để
-# một chỗ duy nhất điều khiển được (test/probe vẫn truyền số hữu hạn khi cần).
-RADIUS_MAX_M = float("inf")
+# [CHỌN] Trần = **p99 của lognormal paper** (µ=−1.2, σ=0.8):
+# exp(−1.2 + 2.326·0.8) = 1.937 m. Paper §III-B KHÔNG đặt trần, nhưng dữ liệu
+# thật RoadSpray static (itr=1, 26–30 m, n=2165 cụm) có max r = 1.787 m và
+# P(r > 1.94) = 0 — đuôi >1.94 m của model không có tương ứng thật, và tạo blob
+# 2–3.4 m trong visualize. Cap cắt ~1 % số cụm (P(r>1.937)=1 %), không cắt cụm
+# thật nào. Caller vẫn override được qua `PlumeStateConfig.radius_max_m`.
+RADIUS_MAX_M = 1.937
 # [PAPER] median = e^−1,2 = 0,3012 m (Fig. 5).
 RADIUS_MEDIAN_M = 0.3012
 
@@ -129,8 +130,9 @@ class PlumeStateConfig:
     still sample it.
 
     ``radius_mu`` / ``radius_sigma`` are the paper's lognormal for ``r_cl``.
-    ``radius_max_m`` defaults to ``inf`` (the paper sets no cap on ``r_cl``);
-    pass a finite number to clip.
+    ``radius_max_m`` defaults to ``RADIUS_MAX_M = 1.937`` — p99 of the paper's
+    lognormal. The paper itself sets no cap, but the real RoadSpray static max
+    is 1.787 m; pass a different finite number to override.
     """
 
     lifetime_sigma_s: float = LIFETIME_SIGMA_S
@@ -444,7 +446,8 @@ class PlumeState:
                 np.exp(rng.normal(float(np.log(radius_median)),
                                   cfg.radius_sigma))
             )
-            # radius_max_m = inf (paper không có trần) ⇒ min() là no-op; caller có thể truyền số hữu hạn.
+            # Cap p99 (1,937 m): paper không đặt trần, nhưng real max = 1,787 m
+            # ⇒ đuôi >1,94 m không có tương ứng thật. Caller vẫn override được.
             radius = min(cfg.radius_max_m, radius_draw)
             ttl = max(
                 0.0, float(rng.normal(mean_ttl, cfg.lifetime_sigma_s))

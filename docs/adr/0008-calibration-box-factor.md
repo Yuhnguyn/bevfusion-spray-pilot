@@ -2,6 +2,10 @@
 
 Ngày: 2026-12-03 · Trạng thái: Accepted · Người chốt: lead (sau buổi so sánh gen↔thật @50 m)
 
+> **Cập nhật 2026-12-04:** công thức `K_box` và quy tắc "tử số và mẫu số cùng một hộp"
+> vẫn đúng. Các con số ví dụ bên dưới (35,86 @100, 9,04 @50, …) là **bảng trộn itr cũ**;
+> bảng hiện tại xem ADR-0009.
+
 ## Bối cảnh
 
 Chuỗi hiệu chỉnh số cụm của generator (`spray/plume.py`) có **lệch thước đo** giữa tử số và mẫu số:

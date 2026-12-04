@@ -77,11 +77,30 @@ _Avoid_: detection rate
 Ngưỡng score, chọn trên frame sạch là ngưỡng nhỏ nhất đạt precision ≥ 0,5. Đóng băng, dùng cho
 cả ba checkpoint.
 _Avoid_: threshold (dùng τ khi nói con số cụ thể)
+_Phân biệt_: trong ADR-0009, `τ` là **thang tốc độ** của mô hình bão hoà (km/h), không phải
+ngưỡng score.
 
 **Bootstrap theo scene**:
 Lấy mẫu lại ở mức scene, không phải frame, để tính CI95. Frame trong cùng scene gần giống nhau
 nên lấy mẫu theo frame sẽ làm CI hẹp giả.
 _Avoid_: bootstrap (khi chưa nói theo đơn vị nào)
+
+## Hiệu chuẩn plume
+
+**Cụm hiển thị (`N_visible`)**:
+Số cụm đếm được trong hộp calibration phía sau đuôi xe ở một frame, trung bình theo tốc độ.
+Là đại lượng **đo** trên dữ liệu thật; `_CLUSTER_VISIBLE_BY_SPEED` lưu giá trị này.
+_Avoid_: mật độ (density), rate (khi muốn nói số cụm/frame)
+
+**Rate sinh cụm (`rate`)**:
+Số cụm generator phải sinh **mỗi chu kỳ quét** (0,1 s) để tồn kho trong hộp calibration khớp
+`N_visible`. Là đại lượng **suy ra**, không đo trực tiếp.
+_Avoid_: rate (khi muốn nói `N_visible`), mật độ không gian
+
+**Hệ số hộp (`K_box`)**:
+Số lần quét trung bình một cụm còn nằm trong hộp calibration trước khi ra khỏi hộp hoặc tan.
+Quy đổi giữa tồn kho hộp và rate sinh: `N_visible = rate · K_box`.
+_Avoid_: `K_full` (hệ số trên toàn bộ tuổi thọ, không phải trong hộp)
 
 ## Nhãn nguồn số
 

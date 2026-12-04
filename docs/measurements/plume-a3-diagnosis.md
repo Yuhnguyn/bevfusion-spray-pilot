@@ -2,6 +2,10 @@
 
 > ⚠️ **LỖI THỜI một phần** — xem `docs/adr/0007-superseded-claims.md` mục S1, S2, S4.
 > Phần còn đúng: Kết luận A3 và các bảng số còn đúng; mô tả cơ chế trong §6–8 đã bị đảo.
+>
+> **2026-12-04:** bảng `_CLUSTER_VISIBLE_BY_SPEED` 9,04/…/33,08 trong tài liệu này
+> là bản 18–38 m trộn itr, đã bị ADR-0009 thay (70–110 tại 26–30 m `itr=1`;
+> 50/60 paper Fig. 4; 120/130 mô hình; radius cap 1,937 m).
 
 Người đo: lead. Số `[ĐO]` trên máy này. Dụng cụ: `scripts/measure_plume_size_tail.py`.
 Nhãn: `[ĐO]` đo được · `[SUY LUẬN]` suy ra · `[CHỌN]` tự chọn.

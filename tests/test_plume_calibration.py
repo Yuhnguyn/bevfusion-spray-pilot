@@ -16,19 +16,19 @@ from spray.plume import (
     visible_cluster_count_for_speed,
 )
 
-# [ĐO] Δ=1,0 (a3_targets_static.json, a3_targets_static.json key "{v}_1.0") —
-# bảng cũ Δ=2,5 đã bị bỏ. Nguồn: RoadSpray static D2.
+# ADR-0009: 50/60 lấy từ paper Fig. 4 (rate sinh mỗi scan 0 / 3,0);
+# 70–110 đo tại dải 26–30 m; 120/130 là [MÔ HÌNH].
 CAL_CLUSTERS_PER_FRAME = {
     "crafter": {
-        50: 9.04,
-        60: 14.40,
-        70: 19.77,
-        80: 25.13,
-        90: 30.50,
-        100: 35.86,
-        110: 34.93,
-        120: 34.01,
-        130: 33.08,
+        50: 0.0,
+        60: 12.90,
+        70: 38.12,
+        80: 42.88,
+        90: 45.34,
+        100: 46.62,
+        110: 47.27,
+        120: 47.61,
+        130: 47.79,
     },
     "golf": {
         50: 4.73,
@@ -67,7 +67,7 @@ def test_default_class_is_crafter_and_golf_is_not_derived_from_it():
             )
         )
     assert cluster_count_for_speed(100.0, vehicle_class="golf") == 23
-    assert cluster_count_for_speed(100.0, vehicle_class="crafter") == 36  # Δ=1,0
+    assert cluster_count_for_speed(100.0, vehicle_class="crafter") == 47  # Δ=1,0, itr=1
 
 
 def test_unknown_vehicle_class_is_rejected():
@@ -96,4 +96,4 @@ def test_rate_is_closed_at_the_one_millimetre_reference():
 
 def test_no_clusters_below_the_first_cal_row():
     assert cluster_count_for_speed(49.9) == 0
-    assert cluster_count_for_speed(50.0) == 9  # [ĐO] Δ=1,0: 9,04 -> 9
+    assert cluster_count_for_speed(50.0) == 0  # [PAPER] Fig. 4: rate 0

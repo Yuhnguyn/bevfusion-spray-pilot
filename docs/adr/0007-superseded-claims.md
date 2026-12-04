@@ -81,14 +81,14 @@ cặp mới ở nơi khác; sửa bảng này.
 | Quyết định | ADR-0006 **D2** (2026-11-18) |
 | Vì sao đảo | `cal` chứa 6/12 scene test ⇒ tham số fit một phần trên chính dữ liệu báo kết quả |
 
-### (S6) Trần bán kính cụm `RADIUS_MAX_M = 2,0 m` — bỏ hẳn (`inf`)
+### (S6) Trần bán kính cụm `RADIUS_MAX_M = 2,0 m` — bỏ `inf`, rồi cap p99 (QĐ15)
 
 | | |
 |---|---|
 | Tài liệu còn nói cũ | `docs/measurements/a3-parameter-provenance.md` §1 (dòng `RADIUS_MAX_M`), `docs/measurements/plume-a3-diagnosis.md` §“clip 2,0 m giữ nguyên” |
-| Code hiện tại | `spray/plume_state.py:84` — `RADIUS_MAX_M = float("inf")`, kèm comment `[PAPER]` |
-| Quyết định | Ticket 02b (2026-11-27), `[PAPER]` §III-B: không đặt trần cho `r_cl` |
-| Vì sao đảo | Paper không có trần; comment biện minh cũ ghi "cắt ~0,1 % đuôi" trong khi thực tế với σ=0,72 là `P(r>2,0) = 0,43 %` |
+| Code hiện tại | `spray/plume_state.py` — `RADIUS_MAX_M = 1.937` (QĐ15), không còn `inf` |
+| Quyết định | Ticket 02b bỏ trần `inf`; **QĐ15 (2026-12-04) thay bằng cap p99 = 1,937 m** |
+| Vì sao đảo | Paper không có trần, nhưng real RoadSpray static (itr=1, 26–30 m) max = 1,787 m ⇒ đuôi >1,94 m không có tương ứng thật |
 
 **Lưu ý về (S5):** bảng SSPP `cal` vẫn còn **một** vai trò hợp lệ — kiểm chứng chéo
 (`docs/measurements/sspp-cluster-table-folds.md`, r = 0,77 với bảng static). Nó không còn là

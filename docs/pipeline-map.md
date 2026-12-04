@@ -67,7 +67,7 @@ Các lứa cũ đóng góp (1,p,p^2,\ldots) cụm trung bình, do đó:
 K=1+p+p^2+\cdots=\frac{1}{1-e^{-\Delta t/T}}
 \]
 
-Hàm [`steady_state_factor`](../spray/plume.py#L256). Bảng calibration chứa số cụm nhìn thấy mỗi frame **trong hộp 20 m** sau đuôi xe (tồn kho hộp); nhịp sinh là `visible_ref / K_box`, trong [`cluster_rate_for_speed`](../spray/plume.py#L181) với [`box_steady_state_factor`](../spray/plume.py#L287) = số lần quét mà hộp 20 m giữ được cụm, `K_box = (1−p^{n+1})/(1−p)`, `n = ⌊20/d_step⌋` (ADR-0008: tử số và mẫu số cùng một hộp; chia `K_full` làm rate thiếu 0,50× @100 km/h). Bảng theo tốc độ/loại xe là [`_CLUSTER_VISIBLE_BY_SPEED`](../spray/plume.py#L26), giá trị là số đo RoadSpray static; các mốc giữa được nội suy.
+Hàm [`steady_state_factor`](../spray/plume.py#L256). Bảng calibration chứa số cụm nhìn thấy mỗi frame **trong hộp 20 m** sau đuôi xe (tồn kho hộp); nhịp sinh là `visible_ref / K_box`, trong [`cluster_rate_for_speed`](../spray/plume.py#L181) với [`box_steady_state_factor`](../spray/plume.py#L287) = số lần quét mà hộp 20 m giữ được cụm, `K_box = (1−p^{n+1})/(1−p)`, `n = ⌊20/d_step⌋` (ADR-0008: tử số và mẫu số cùng một hộp; chia `K_full` làm rate thiếu 0,50× @100 km/h). Bảng theo tốc độ/loại xe là [`_CLUSTER_VISIBLE_BY_SPEED`](../spray/plume.py#L26): 70–110 là số đo RoadSpray static (dải 26–30 m), 50/60 lấy từ paper Fig. 4 (rate sinh mỗi scan), 120/130 là mô hình bão hoà; các mốc giữa được nội suy.
 
 ### 3c. Vị trí vùng sinh
 
@@ -85,11 +85,11 @@ Khi sang cảnh mới, [`needs_warm_start`](../spray/plume_state.py#L310) khiế
 
 Mỗi cụm mới có vị trí rải đều trong vùng sinh, vận tốc ban đầu theo xe dẫn, `age=-dt`, bán kính log chuẩn và `ttl=T`. Công thức rải đều cùng phần lấy mẫu ở [`spawn`](../spray/plume_state.py#L356).
 
-Bán kính lấy theo phân bố log chuẩn của paper, trung vị `e^{−1,2} = 0,3012 m`, độ lệch log `σ=0,8`, **không có chặn trên**:
+Bán kính lấy theo phân bố log chuẩn của paper, trung vị `e^{−1,2} = 0,3012 m`, độ lệch log `σ=0,8`, **cap ở p99 = 1,937 m** (paper không đặt trần; QĐ15):
 
 \[r=0{,}3012\,e^{0{,}8Z},\qquad Z\sim\mathcal N(0,1)\]
 
-Các tham số tại [`RADIUS_MU`, `RADIUS_SIGMA`, `RADIUS_MAX_M`, `RADIUS_MEDIAN_M`](../spray/plume_state.py#L78), phép lấy mẫu trong [`PlumeState.spawn`](../spray/plume_state.py#L356). Paper §III-B nguyên văn: *"The parameters of the distribution are µ = −1.2 and σ = 0.8 as an example"* — không đặt trần cho `r_cl`. `RADIUS_MAX_M = inf` nên `min()` trong code là no-op; caller vẫn truyền được số hữu hạn khi cần cắt.
+Các tham số tại [`RADIUS_MU`, `RADIUS_SIGMA`, `RADIUS_MAX_M`, `RADIUS_MEDIAN_M`](../spray/plume_state.py#L78), phép lấy mẫu trong [`PlumeState.spawn`](../spray/plume_state.py#L356). Paper §III-B nguyên văn: *"The parameters of the distribution are µ = −1.2 and σ = 0.8 as an example"* — paper không đặt trần cho `r_cl`; repo cap ở **p99 = 1,937 m** (QĐ15) vì dữ liệu thật max 1,787 m. `min()` trong code cắt đuôi >1,937 m; caller vẫn override được.
 
 ## 3d. Kho cụm — "global vector"
 

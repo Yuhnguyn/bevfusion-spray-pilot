@@ -9,16 +9,16 @@ from spray.plume import (
 
 
 def test_cluster_count_follows_the_cal_table():
-    # [ĐO] Δ=1,0 (a3_targets_static.json) — bảng cũ Δ=2,5 đã bị bỏ.
-    # Bảng RoadSpray static D2: 9,04 @50 · 14,40 @60 · 25,13 @80 · 35,86 @100 · 33,08 @130.
+    # ADR-0009: 50/60 từ paper Fig. 4 (rate 0 / 3,0); 70+ đo tại 26–30 m.
+    # 42,88 @80 · 46,62 @100; 130 = 47,79 [MÔ HÌNH].
     assert cluster_count_for_speed(39.0) == 0
     assert cluster_count_for_speed(40.0) == 0
     assert cluster_count_for_speed(45.0) == 0
-    assert cluster_count_for_speed(50.0) == 9
-    assert cluster_count_for_speed(60.0) == 14
-    assert cluster_count_for_speed(80.0) == 25
-    assert cluster_count_for_speed(100.0) == 36
-    assert cluster_count_for_speed(130.0) == 33
+    assert cluster_count_for_speed(50.0) == 0
+    assert cluster_count_for_speed(60.0) == 13
+    assert cluster_count_for_speed(80.0) == 43
+    assert cluster_count_for_speed(100.0) == 47
+    assert cluster_count_for_speed(130.0) == 48
 
 
 def test_no_clusters_at_45_kmh():
@@ -26,14 +26,14 @@ def test_no_clusters_at_45_kmh():
 
 
 def test_cluster_count_at_130_kmh_with_one_mm_water_film():
-    # [ĐO] Δ=1,0: 33,08 cụm/frame @130 -> 33.
-    assert cluster_count_for_speed(130.0, PlumeConfig(water_film_height_m=0.001)) == 33
+    # [MÔ HÌNH] ADR-0009: 47,79 cụm/frame @130 (fit bão hoà) -> 48.
+    assert cluster_count_for_speed(130.0, PlumeConfig(water_film_height_m=0.001)) == 48
     assert cluster_count_for_speed(130.0, PlumeConfig(water_film_height_m=0.0)) == 0
 
 
 def test_cluster_count_at_80_kmh_matches_the_table():
-    # [ĐO] Δ=1,0 (a3_targets_static.json) — bảng cũ Δ=2,5 đã bị bỏ: 25,13 cụm/frame @80.
-    assert cluster_count_for_speed(80.0) == 25
+    # [ĐO] Δ=1,0, itr=1 (ADR-0009, 26–30 m): 42,88 cụm/frame @80.
+    assert cluster_count_for_speed(80.0) == 43
 
 
 def test_steady_state_cluster_factor_is_the_paper_geometric_sum():
@@ -53,11 +53,17 @@ def test_steady_state_cluster_factor_is_the_paper_geometric_sum():
 
 
 def test_radius_distribution_matches_paper():
-    """[PAPER] Fig. 5: r_cl = exp(-1.2 + 0.8 Z), KHÔNG có trần."""
+    """[PAPER] Fig. 5: r_cl = exp(-1.2 + 0.8 Z); [CHỌN] cap p99 = 1,937 m.
+
+    Paper không đặt trần, nhưng real RoadSpray static (itr=1, 26–30 m) có
+    max r = 1,787 m ⇒ đuôi >1,94 m của model không có tương ứng thật.
+    """
     from spray.plume_state import PlumeState, PlumeStateConfig, RADIUS_MAX_M
     import numpy as np
 
-    assert RADIUS_MAX_M == float("inf"), "paper không đặt trần cho r_cl"
+    assert RADIUS_MAX_M == pytest.approx(1.937, abs=1e-3), (
+        "cap p99 của lognormal paper"
+    )
     cfg = PlumeStateConfig(radius_sigma=0.8)
     rng = np.random.default_rng(0)
     draws = np.exp(rng.normal(np.log(0.3012), cfg.radius_sigma, size=200_000))

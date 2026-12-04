@@ -1,5 +1,9 @@
 # Generator vs spray thật — bảng số
 
+> ⚠️ **Lịch sử (2026-11-28):** cửa sổ 18–38 m + bảng trộn itr; đã bị ADR-0009 thay
+> (70–110 tại 26–30 m `itr=1`; 50/60 paper Fig. 4; radius cap 1,937 m). Xem
+> `docs/measurements/gen-vs-real-18-38.md` §8.9.
+
 Đo **2026-11-28**, worktree `bevfusion-scorecard`, nhánh `scorecard-paper`.
 Nhãn: `[ĐO]` đo trong repo · `[PAPER]` nguyên văn paper · `[CHỌN]` lựa chọn của repo.
 

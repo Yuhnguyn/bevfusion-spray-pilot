@@ -1,5 +1,10 @@
 # Generator vs spray thật — vì sao vế sinh ít và PHẲNG cụm/frame (2026-11-30)
 
+> ⚠️ **Lịch sử (2026-11-30):** dùng bảng rate **trộn itr** và cửa sổ 18–38 m; đã
+> bị ADR-0009 thay. Bảng hiện tại: 50/60 paper Fig. 4, 70–110 26–30 m `itr=1`,
+> 120/130 mô hình, radius cap 1,937 m. Xem
+> `docs/measurements/gen-vs-real-18-38.md` §8.9.
+
 Người đo: agent (phiên 2026-11-30), yêu cầu của lead sau bảng **7b** — Mở rộng đủ
 9 tốc độ với `Δ = d_step` chính xác (đo 2026-11-29).
 

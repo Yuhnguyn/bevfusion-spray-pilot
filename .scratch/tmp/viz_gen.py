@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Clip generator hiện tại cho MỘT scene SSPP, wfh cố định 1 mm — bản duy nhất.
+"""Clip generator hiện tại cho MỘT scene SSPP, wfh mặc định 1 mm (đổi bằng ``--wfh``).
 
 Viết lại từ `.scratch/paper-faithful/viz_dump_ab.py` + `viz_clip.py` (bản đã tạo
 `clip_generator.mp4` hôm 26/11). Giữ nguyên bố cục và bảng màu của bản đó, sửa
@@ -15,8 +15,8 @@ ba chỗ mà các script `.scratch/tmp/viz_side.py` và `scripts/visualize_plume
      bởi điểm thật ⇒ detections sai.
   3. `RaycastConfig(max_distance_m=50.0)` tường minh, khớp miền paper.
 
-wfh = 1 mm cố định (`water_film_mm=1.0`, `sample_water_film=False`) để so sánh
-chéo tốc độ công bằng — không lấy mẫu theo scene.
+wfh mặc định 1 mm (= fully covered; `--wfh 0.75` = partially covered). Luôn
+`sample_water_film=False` để so sánh chéo tốc độ công bằng — không lấy mẫu theo scene.
 
 Bố cục mỗi frame (giống clip_generator.mp4):
   trên  — BEV (x,y): nền xám, chấm ĐEN = spray thật, chấm XANH = spray generator
@@ -27,6 +27,12 @@ Chạy:
     .scratch/tmp/viz_gen.py \
     --scene Crafter_dynamic/0096_2021-09-08-17-49-24_0 \
     --frames 50 --out .scratch/clips/gen_130kmh.mp4
+
+  # partially covered, scene 30 m
+  CONDA_NO_PLUGINS=true env -u PYTHONPATH /opt/anaconda3/bin/python \
+    .scratch/tmp/viz_gen.py \
+    --scene Crafter_dynamic/0104_2021-09-08-18-01-09_0 \
+    --frames 50 --wfh 0.75 --out .scratch/clips/gen_130kmh_wfh075_30m.mp4
 """
 from __future__ import annotations
 
@@ -118,6 +124,8 @@ def main() -> int:
     ap.add_argument("--frames", type=int, default=50)
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--fps", type=int, default=10)
+    ap.add_argument("--wfh", type=float, default=WFH_MM,
+                    help="water film height (mm); default 1.0 = fully covered")
     ap.add_argument("--out", required=True)
     ap.add_argument("--keep-png", action="store_true")
     args = ap.parse_args()
@@ -150,7 +158,7 @@ def main() -> int:
           f"ego {ego_kmh:.0f} km/h · itr={meta.get('itr_after_water')} "
           f"dist={meta.get('distance_to_object')} · class={cls}", flush=True)
     print(f"  beam table: {len(table.elevation_deg)} ring · az {table.azimuth_step_deg:.6f}° "
-          f"· wfh FIXED {WFH_MM} mm · max_distance {ray_cfg.max_distance_m} m", flush=True)
+          f"· wfh FIXED {args.wfh} mm · max_distance {ray_cfg.max_distance_m} m", flush=True)
 
     out = Path(args.out).expanduser()
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -185,12 +193,12 @@ def main() -> int:
         ctx = PlumeContext(
             scene_token=args.scene, frame_index=pos, epoch=0,
             sensor_origin=np.zeros(3), ego_speed_mps=ego_v,
-            object_speed_mps=obj_v, road_z_m=road_z, wfh_mm=WFH_MM,
+            object_speed_mps=obj_v, road_z_m=road_z, wfh_mm=args.wfh,
         )
         res = inject_plume_stateful(
             clean, boxes, ctx, state, seed=SEED, token=f"viz/gen/{pos}",
             config=cfg, vehicle_class=cls,
-            sample_water_film=False, water_film_mm=WFH_MM,
+            sample_water_film=False, water_film_mm=args.wfh,
         )
         alive = state.select_alive()
         # [PRODUCTION] khớp spray/plume_transform.py:126-137 — raycast trên
@@ -212,7 +220,7 @@ def main() -> int:
         gs = fig.add_gridspec(2, 1, height_ratios=[2.85, 1.0], hspace=0.13)
         ax = fig.add_subplot(gs[0])
         draw_bev(ax, real, det, bg, veh, boxes,
-                 f"generator hiện tại · {obj_kmh:.0f} km/h · wfh {WFH_MM:.2f} mm")
+                 f"generator hiện tại · {obj_kmh:.0f} km/h · wfh {args.wfh:.2f} mm")
         ax = fig.add_subplot(gs[1])
         draw_side(ax, real, det, bg, road_z)
 
