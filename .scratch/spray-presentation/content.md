@@ -199,44 +199,45 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 10 — Đối chiếu: số cụm và mật độ (layout: 2 line chart to + takeaway)
+## SLIDE 10 — Đối chiếu: số cụm theo tốc độ (layout: 1 chart lớn + thẻ tỉ) — ✱ SỬA
 
-- **Kicker:** Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step
-- **Tiêu đề:** Đối chiếu: số cụm và mật độ
-- **Lead (1 dòng):** Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng hộp đo 18–38 m sau mặt đuôi xe.
-- **2 chart (số đo lại 03/12):**
-  - `[IMG chart-cpf.png]` — Số cụm/frame: thật dốc tới 80 (27,5), plateau @90–110, giảm @120–130; sinh tăng 3,0→6,3 rồi chững → thiếu **0,20–0,37×**
-  - `[IMG chart-pts.png]` — Điểm/cụm p50: khớp tới 70 km/h; sinh **cao hơn** 1,5–3 điểm @80–130 (10,0 vs 7,0 @130)
-- **Takeaway (1 dòng):** Thiếu số cụm 0,20–0,37×. Điểm/cụm p50 nay cao hơn thật từ 80 km/h trở lên.
+- **Kicker:** Generator vs spray thật · nghiệm thu 04/12 · cửa sổ 26–30 m
+- **Tiêu đề:** Đối chiếu: số cụm theo tốc độ
+- **Lead (1 dòng):** Crafter · itr=1 · wfh ghim 1,0 mm · 16 seed · cùng hộp 20 m × 3,4 m × (0,15; 1,5] m. 70–130 so trực tiếp; 50/60 theo paper Fig. 4.
+- **Chart:** `[IMG chart-26-30.png]` — đường liền = đích bảng cal (thật, itr=1); nét đứt = generator 16 seed + CI; 120–130 là mốc mô hình bão hoà.
+- **Thẻ tỉ sinh/đích:**
+  - 70–90: **0,85 · 0,87 · 0,92×** — thiếu 8–15%
+  - 100–110: **0,95 · 1,01×** — đạt, trong CI
+  - 120–130: **1,05 · 1,01×** — mô hình, tự nhất quán
+  - 50 / 60: **0 / 12,9** — paper Fig. 4
+- **Takeaway (1 dòng):** Sinh bám đích 0,85–1,05×. Ba mốc 70–90 thiếu 8–15% — đúng hệ số thể tích (f_z 0,90–0,97 + K_box slab cuối thừa 5–7%), không phải lỗi bảng.
 - **Footer:** Phần 2 · Đối chiếu (1/2)
-- **Nguồn:** đo lại 03/12 sau ADR-0008 (rate ÷ K_box) · `.scratch/tmp/features_dstep_9speed.json`
+- **Nguồn:** `docs/measurements/gen-vs-real-18-38.md` §8.9 · `.scratch/tmp/remeasure_9speed_static.json` · ADR-0009
 
 ---
 
-## SLIDE 11 — Đối chiếu: hình dạng và đuôi (layout: 2 line chart to + takeaway) — ✚ MỚI
+## SLIDE 11 — Đối chiếu: cự ly 50 m (layout: 1 chart đôi + takeaway) — ✱ SỬA
 
-- **Kicker:** Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step
-- **Tiêu đề:** Đối chiếu: hình dạng và đuôi
-- **Lead (1 dòng):** Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng hộp 18–38 m.
-- **2 chart (số đo lại 03/12):**
-  - `[IMG chart-radius.png]` — Bán kính p50: thật 0,46→0,78 m (+70 %); sinh cũng tăng 0,42→1,14 m nhưng **vượt thật 1,5–2,1× @90–110**
-  - `[IMG chart-p95.png]` — Điểm/cụm p95 (đuôi): thật 190,6 vs sinh 79,2 @50 (2,4×); sinh vượt lại @120 (226,2 vs 112,5 — 2,0×)
-- **Takeaway (1 dòng):** Bán kính sinh giờ cũng tăng theo tốc độ nhưng vượt thật ở 90–110; đuôi p95 lật chiều — thật nặng @50, sinh nặng @120.
+- **Kicker:** Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m
+- **Tiêu đề:** Đối chiếu: cự ly 50 m
+- **Lead (1 dòng):** Crafter receding · itr=1 · cùng hộp đo, cùng DBSCAN góc 0,7°/minPts 3 · 3 bag/tốc độ ⇒ CI rộng. Đo 03/12, bảng rate trước ADR-0009 — đọc xu hướng, không phải nghiệm thu hiện hành.
+- **Chart:** `[IMG chart-50m.png]` — trái cụm/frame, phải det/frame; thật (liền) vs sinh (đứt), dải CI95.
+- **Takeaway (1 dòng):** Xu hướng: càng nhanh càng lệch. Cụm/frame sinh bắt kịp thật tới 80 km/h; từ 90 km/h cả cụm và det đều vượt — mẫu chỉ 8–24 frame/tốc độ nên CI rất rộng.
 - **Footer:** Phần 2 · Đối chiếu (2/2)
-- **Nguồn:** đo lại 03/12 sau ADR-0008 · `.scratch/tmp/features_dstep_9speed.json`
+- **Nguồn:** `docs/measurements/gen-vs-real-at-50m.md` · `.scratch/roadspray-cal/tmp/gen_50m.json`
 
 ---
 
-## SLIDE 12 — Generator trong chuyển động (layout: 3 video clip) — ✚ MỚI
+## SLIDE 12 — Generator trong chuyển động (layout: 3 video clip) — ✱ SỬA
 
 - **Kicker:** Visualize
 - **Tiêu đề:** Generator trong chuyển động
-- **Lead:** Ba clip render từ generator: cụm sinh sau đuôi xe, trôi theo gió/drag, tan theo T; tia LiDAR cắt quả cầu mỗi chu kỳ 0,1 s.
+- **Lead:** Ba clip 30 m render từ chính code `spray/` — cửa sổ cal mới: 60 km/h thưa theo paper Fig. 4; 120 km/h bão hoà; 130 km/h wfh 0,75 cho trail ngắn (T = 1,4 s).
 - **3 video:**
-  1. `[VIDEO gen_60kmh.mp4]` — Generator, 60 km/h — ngưỡng kích hoạt, cụm thưa, sống ngắn.
-  2. `[VIDEO gen_100kmh.mp4]` — Generator, 100 km/h — tốc độ đối chiếu với Fig. 4/10/11 của paper.
-  3. `[VIDEO plume_vs_real_wfh1_100kmh.mp4]` — Spray thật (trái) vs generator (phải), wfh = 1 mm, 100 km/h.
-- **Note:** Clip dựng từ chính code `spray/` — cùng tham số với lúc train; xem kèm 3 chart ở slide trước để nối hình với số.
+  1. `[VIDEO gen_60kmh_30m.mp4]` — Generator, 60 km/h @30 m — rate 3,0 theo Fig. 4 · 29,4 det/frame, 15,1 cụm sống.
+  2. `[VIDEO gen_120kmh_30m.mp4]` — Generator, 120 km/h @30 m — bão hoà · 1.039,8 det/frame, 128,8 cụm sống.
+  3. `[VIDEO gen_130kmh_wfh075_30m.mp4]` — Generator, 130 km/h @30 m — wfh 0,75 mm · 993,6 det/frame, 106,1 cụm sống.
+- **Note:** Clip 30 m khớp cửa sổ cal 26–30 m; 60 km/h cố ý thưa theo paper, 120–130 cho thấy trạng thái bão hoà của plume.
 
 ---
 

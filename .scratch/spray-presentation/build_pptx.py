@@ -425,20 +425,21 @@ def s_steps(n, code, name, head, lead_txt, facts, formula_txt, src, kind, sketch
 
 
 def s_step2():
-    """Buoc 2 — co bang do dich 9 moc va giai thich vi sao co rate."""
+    """Buoc 2 — bang cal ADR-0009 + giai thich vi sao co rate."""
     s = new_slide()
     header(s, "Phần 2 · Method · Bước 2")
     kicker(s, 0.92, "02 · Cluster generation")
     title(s, 1.14, "Sinh cụm", size=36)
-    lead(s, 1.74, "Số cụm nhìn thấy trong một frame lấy từ bảng đo RoadSpray static "
-                  "(Δ = 1,0 m, lọc 18–38 m); bán kính lognormal.", w=5.0, size=11)
+    lead(s, 1.74, "Số cụm nhìn thấy trong một frame (hộp 20 m): 70–110 đo RoadSpray "
+                  "static ở 26–30 m, itr=1; 50/60 paper Fig. 4; 120/130 mô hình. "
+                  "Bán kính lognormal, cap p99 1,937 m.", w=5.0, size=9.5)
 
     # bang do dich
     card(s, 6.35, 2.30, 6.18, 1.12, fill=WHITE)
-    text(s, 6.52, 2.40, 5.9, 0.2, "BẢNG ĐO ĐÍCH · crafter · cụm/frame [ĐO]", size=7.5,
+    text(s, 6.52, 2.40, 5.9, 0.2, "BẢNG CAL · crafter · cụm/frame [ĐO]", size=7.5,
          bold=True, color=MUTED, font=MONO)
     speeds = ["50", "60", "70", "80", "90", "100", "110", "120", "130"]
-    vals = ["9,0", "14,4", "19,8", "25,1", "30,5", "35,9", "34,9", "34,0", "33,1"]
+    vals = ["0,0", "12,9", "38,1", "42,9", "45,3", "46,6", "47,3", "47,6", "47,8"]
     colw = 5.86 / 9
     for i, (sp, v) in enumerate(zip(speeds, vals)):
         cx = 6.52 + i * colw
@@ -447,30 +448,33 @@ def s_step2():
         hot = sp in ("50", "100", "130")
         text(s, cx, 2.86, colw, 0.24, v, size=9.5 if hot else 8.5,
              bold=hot, color=BLUEINK if hot else INK, font=MONO, align=PP_ALIGN.CENTER)
-    text(s, 6.52, 3.10, 5.86, 0.2, "Đo trực tiếp 50/100/130 · 6 mốc giữa nội suy · bất "
-                                   "định ±30–40%", size=6.5, color=MUTED)
+    text(s, 6.52, 3.10, 5.86, 0.2, "50/60 paper Fig. 4 · 70–110 đo 26–30 m · "
+                                   "120/130 mô hình · bất định ±30–40%",
+         size=6.5, color=MUTED)
 
     sketch(s, "spawn", 6.35, 3.52, 6.18, 3.20, "spawn slab · L = |v|·Δt · ego", "02")
 
     # vi sao co rate
-    y = 2.48
-    card(s, ML, y, 5.0, 1.28, fill=PALE, line=None, accent=BLUE)
-    text(s, ML + 0.20, y + 0.12, 4.62, 1.05,
+    y = 2.42
+    card(s, ML, y, 5.0, 1.62, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.20, y + 0.12, 4.62, 1.40,
          [("Vì sao có rate: ", {"bold": True, "color": INK}),
-          ("bảng đo là số cụm đang sống (trạng thái dừng), generator sinh theo nhịp "
-           "0,1 s ⇒ alive = rate × K ⇒ rate = N_visible / K.\n"
-           "Ví dụ @100 km/h: T = 1,2 s ⇒ K ≈ 12,5 ⇒ rate ≈ 2,9 cụm/chu kỳ.", {})],
+          ("bảng đo là tồn kho trong hộp 20 m (trạng thái dừng), generator sinh theo "
+           "nhịp 0,1 s. Cụm sống T s, mỗi chu kỳ tan 1 − e^(−Δt/T); hộp giữ được "
+           "n = ⌊20/d_step⌋ scan ⇒ tồn kho = rate × K_box. Ví dụ @100 km/h, "
+           "wfh 1 mm: T = 1,2 s, K_box ≈ 6,09 ⇒ rate ≈ 7,7 cụm/chu kỳ.", {})],
          size=8.5, color=MUTED, spacing=1.4)
 
     facts = ["rate neo tại wfh tham chiếu 1 mm — wfh chỉ đổi T",
-             "rate giữ phân số, cộng dồn phần lẻ (_spawn_credit) — làm tròn lệch 30–44%",
+             "rate giữ phân số, cộng dồn phần lẻ (_spawn_credit) — lệch 30–44% nếu làm tròn",
              "Slab dài |v|·Δt (1,4 m @50 · 2,8 @100 · 3,6 @130), rộng 3,4 m, cao 1,5 m"]
-    by = bullets(s, ML, 3.92, 5.0, facts, size=10)
-    formula(s, ML, by + 0.10, 5.0,
-            "rate = N_visible(v) / K,  K = 1/(1 − e^(−Δt/T))\n"
-            "r ~ 0,3012 · e^(0,8·Z),  Z ~ N(0,1)", size=9)
-    codechip(s, by + 0.10 + 0.30 + 0.235 * 2 + 0.12,
-             "spray/plume.py:26 (bảng đo) · :181 · spray/plume_state.py:222", w=5.0)
+    by = bullets(s, ML, 4.18, 5.0, facts, size=9.5)
+    formula(s, ML, by + 0.06, 5.0,
+            "rate = N_visible(v) / K_box\n"
+            "K_box = (1 − p^(n+1))/(1 − p),  p = e^(−Δt/T),  n = ⌊20/d_step⌋\n"
+            "r ~ min(0,3012 · e^(0,8·Z), 1,937),  Z ~ N(0,1)", size=7.8)
+    codechip(s, by + 0.06 + 0.30 + 0.235 * 3 + 0.10,
+             "spray/plume.py:26 · :190 · spray/plume_state.py:225 · ADR-0009", w=5.0)
     footer(s, "Phần 2 · Method · Bước 2")
 
 
@@ -489,39 +493,68 @@ def add_figure(s, img, x, y, w):
 def s10_charts():
     s = new_slide()
     header(s, "Phần 2 · Đối chiếu")
-    kicker(s, 0.95, "Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step")
-    title(s, 1.18, "Đối chiếu: số cụm và mật độ", size=34)
-    lead(s, 1.76, "Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng "
-                  "hộp đo 18–38 m sau mặt đuôi xe.", w=11.2, size=11)
-    cw2 = (CW - 0.29) / 2
-    for i, img in enumerate(("chart-cpf.png", "chart-pts.png")):
-        x = ML + i * (cw2 + 0.29)
-        card(s, x, 2.18, cw2, 4.14, fill=WHITE)
-        add_figure(s, img, x + 0.13, 2.30, cw2 - 0.26)
-    card(s, ML, 6.46, CW, 0.52, fill=PALE, line=None, accent=BLUE)
-    text(s, ML + 0.22, 6.58, CW - 0.44, 0.3,
-         [("Số cũ đã bỏ (đo trên plume non + DBSCAN lần hai).", {"bold": True}),
-          (" Chờ đo lại ở kịch bản following.", {})], size=12, color=INK)
+    kicker(s, 0.95, "Generator vs spray thật · nghiệm thu 04/12 · cửa sổ 26–30 m")
+    title(s, 1.18, "Đối chiếu: số cụm theo tốc độ", size=34)
+    lead(s, 1.76, "Crafter · itr=1 · wfh ghim 1,0 mm · 16 seed · cùng hộp 20 m × 3,4 m × "
+                  "(0,15; 1,5] m. 70–130 so trực tiếp; 50/60 theo paper Fig. 4.",
+         w=11.2, size=10.5)
+
+    card(s, ML, 2.02, 6.25, 4.10, fill=WHITE)
+    add_figure(s, "chart-26-30.png", ML + 0.14, 2.12, 5.97)
+    text(s, ML + 0.14, 5.68, 5.97, 0.42,
+         [("Đường liền", {"bold": True, "color": BLUEINK}),
+          (" = đích bảng cal (thật, itr=1) · ", {}),
+          ("nét đứt", {"bold": True, "color": BLUEINK}),
+          (" = generator 16 seed + CI. 120–130 là mốc mô hình bão hoà.", {})],
+         size=8, color=MUTED, spacing=1.35)
+
+    x, w = ML + 6.45, 5.30
+    rows = [("70–90", "0,85 · 0,87 · 0,92×", "thiếu 8–15%"),
+            ("100–110", "0,95 · 1,01×", "đạt, trong CI"),
+            ("120–130", "1,05 · 1,01×", "mô hình, tự nhất quán"),
+            ("50 / 60", "0 / 12,9", "paper Fig. 4")]
+    for i, (lab, val, sub) in enumerate(rows):
+        y = 2.05 + i * 1.02
+        card(s, x, y, w, 0.90, fill=WHITE, accent=BLUE)
+        text(s, x + 0.18, y + 0.09, w - 0.32, 0.74,
+             [(lab, {"size": 8, "color": BLUEINK, "font": MONO}),
+              (val, {"size": 12.5, "bold": True, "color": INK, "font": MONO}),
+              (sub, {"size": 8.5, "color": MUTED})],
+             spacing=1.15)
+
+    card(s, ML, 6.22, CW, 0.55, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.22, 6.32, CW - 0.44, 0.36,
+         [("Sinh bám đích 0,85–1,05×. ", {"bold": True}),
+          ("Ba mốc 70–90 thiếu 8–15% — đúng hệ số thể tích (f_z 0,90–0,97 + K_box "
+           "slab cuối thừa 5–7%), không phải lỗi bảng.", {})],
+         size=10.5, color=INK)
     footer(s, "Phần 2 · Đối chiếu (1/2)")
 
 
 def s10b_shape():
     s = new_slide()
     header(s, "Phần 2 · Đối chiếu")
-    kicker(s, 0.95, "Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step")
-    title(s, 1.18, "Đối chiếu: hình dạng và đuôi", size=34)
-    lead(s, 1.76, "Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng "
-                  "hộp 18–38 m.", w=11.2, size=11)
-    cw2 = (CW - 0.29) / 2
-    for i, img in enumerate(("chart-radius.png", "chart-p95.png")):
-        x = ML + i * (cw2 + 0.29)
-        card(s, x, 2.18, cw2, 4.14, fill=WHITE)
-        add_figure(s, img, x + 0.13, 2.30, cw2 - 0.26)
-    card(s, ML, 6.46, CW, 0.52, fill=PALE, line=None, accent=BLUE)
-    text(s, ML + 0.22, 6.58, CW - 0.44, 0.3,
-         [("Bán kính lấy theo Fig. 5 (lognormal, không chặn) là đúng.", {"bold": True}),
-          (" Số cũ 1,14 m là artifact của DBSCAN lần hai — đã bỏ.", {})],
-         size=12, color=INK)
+    kicker(s, 0.95, "Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m")
+    title(s, 1.18, "Đối chiếu: cự ly 50 m", size=34)
+    lead(s, 1.76, "Crafter receding · itr=1 · cùng hộp đo, cùng DBSCAN góc 0,7°/minPts 3 · "
+                  "3 bag/tốc độ ⇒ CI rộng. Đo 03/12, bảng rate trước ADR-0009 — đọc "
+                  "xu hướng, không phải nghiệm thu hiện hành.", w=11.4, size=10.5)
+
+    card(s, ML, 2.10, CW, 4.18, fill=WHITE)
+    add_figure(s, "chart-50m.png", ML + 1.05, 2.20, 9.65)
+    text(s, ML + 1.05, 5.90, 9.65, 0.30,
+         [("Trái: cụm/frame", {"bold": True, "color": BLUEINK}),
+          (" — sinh/thật 0,81–1,10× tới 80 km/h, rồi 1,67–7,62× @90–130.  ", {}),
+          ("Phải: det/frame", {"bold": True, "color": BLUEINK}),
+          (" — 0,32–0,44× @50–70, vượt 1,65–2,55× từ 100.", {})],
+         size=8, color=MUTED, spacing=1.35)
+
+    card(s, ML, 6.38, CW, 0.48, fill=PALE, line=None, accent=BLUE)
+    text(s, ML + 0.22, 6.46, CW - 0.44, 0.32,
+         [("Xu hướng: càng nhanh càng lệch. ", {"bold": True}),
+          ("Cụm/frame sinh bắt kịp thật tới 80 km/h; từ 90 km/h cả cụm và det đều "
+           "vượt — mẫu chỉ 8–24 frame/tốc độ nên CI rất rộng.", {})],
+         size=10, color=INK)
     footer(s, "Phần 2 · Đối chiếu (2/2)")
 
 
@@ -530,15 +563,16 @@ def s11_videos():
     header(s, "Phần 2 · Visualize")
     kicker(s, 0.95, "Visualize")
     title(s, 1.18, "Generator trong chuyển động", size=36)
-    lead(s, 1.80, "Ba clip render từ chính code spray/ — cùng tham số với lúc train: cụm sinh "
-                  "sau đuôi xe, trôi theo gió/drag, tan theo T; tia LiDAR cắt quả cầu mỗi "
-                  "chu kỳ 0,1 s.", w=11.2, size=11.5)
-    vids = [("gen_60kmh.mp4", "poster_gen_60kmh.jpg", "Generator · 60 km/h",
-             "ngưỡng kích hoạt, cụm thưa, sống ngắn"),
-            ("gen_100kmh.mp4", "poster_gen_100kmh.jpg", "Generator · 100 km/h",
-             "tốc độ đối chiếu với Fig. 4/10/11 của paper"),
-            ("gen_120kmh.mp4", "poster_gen_120kmh.jpg", "Generator · 120 km/h",
-             "wfh = 1 mm · cùng script viz_gen")]
+    lead(s, 1.80, "Ba clip 30 m render từ chính code spray/ — cửa sổ cal mới: 60 km/h thưa "
+                  "theo paper Fig. 4; 120 km/h bão hoà; 130 km/h wfh 0,75 cho trail ngắn "
+                  "(T = 1,4 s).", w=11.2, size=11.5)
+    vids = [("gen_60kmh_30m.mp4", "poster_60kmh_30m.jpg", "Generator · 60 km/h @30 m",
+             "rate 3,0 theo Fig. 4 · 29,4 det/frame, 15,1 cụm sống"),
+            ("gen_120kmh_30m.mp4", "poster_120kmh_30m.jpg", "Generator · 120 km/h @30 m",
+             "bão hoà · 1.039,8 det/frame, 128,8 cụm sống"),
+            ("gen_130kmh_wfh075_30m.mp4", "poster_130kmh_wfh075_30m.jpg",
+             "Generator · 130 km/h @30 m",
+             "wfh 0,75 mm · 993,6 det/frame, 106,1 cụm sống")]
     cw, gap = 3.72, 0.29
     for i, (mp4, poster, lab, cap) in enumerate(vids):
         x = ML + i * (cw + gap)
@@ -556,7 +590,8 @@ def s11_videos():
     card(s, ML, 6.28, CW, 0.52, fill=PALE, line=None, accent=BLUE)
     text(s, ML + 0.22, 6.40, CW - 0.44, 0.3,
          [("Đọc kèm slide trước: ", {"bold": True}),
-          ("3 chart nối hình với số — mật độ điểm/cụm khớp, số cụm thiếu 0,22–0,36×.", {})],
+          ("clip 30 m khớp cửa sổ cal 26–30 m; 60 km/h cố ý thưa theo paper, "
+           "120–130 cho thấy trạng thái bão hoà của plume.", {})],
          size=10.5, color=INK)
     footer(s, "Phần 2 · Generator trong chuyển động")
 

@@ -260,6 +260,11 @@ h2{font-size:46px;line-height:1.05;letter-spacing:-.05em;font-weight:700;margin:
 .chart-grid img{width:100%;object-fit:contain;border-radius:6px}
 .chart-grid figcaption{font-size:11.5px;line-height:1.45;color:var(--muted);padding-top:8px}
 .chart-grid figcaption b{color:var(--blue-ink);font-weight:600}
+.ratio-cards{display:flex;flex-direction:column;gap:9px}
+.ratio-cards div{background:#fff;border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:0 12px 12px 0;padding:9px 13px}
+.ratio-cards em{font:10.5px "IBM Plex Mono",monospace;color:var(--blue-ink);font-style:normal;letter-spacing:.06em}
+.ratio-cards b{display:block;font:600 16px "IBM Plex Mono",monospace;color:var(--ink);margin:3px 0 2px}
+.ratio-cards span{font-size:11px;color:var(--muted);line-height:1.35}
 /* video slide */
 .vid-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-top:18px}
 .vid-grid figure{background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px;margin:0}
@@ -380,16 +385,17 @@ points_out = points_clean   # không mất điểm ground</div>
       <div>
         <div class="kicker">02 · Cluster generation</div>
         <h2>Sinh cụm</h2>
-        <p class="lead">Số cụm <b>nhìn thấy trong một frame</b> lấy từ bảng đo RoadSpray static (Δ = 1,0 m, lọc 18–38 m); bán kính lognormal.</p>
+        <p class="lead">Số cụm <b>nhìn thấy trong một frame</b> (hộp 20 m): 70–110 đo static <b>26–30 m</b>, itr=1; 50/60 paper Fig. 4; 120/130 mô hình. Bán kính lognormal, cap p99 <b>1,937 m</b>.</p>
         <div class="mini-table"><table>
           <tr><th>km/h</th><th>50</th><th>60</th><th>70</th><th>80</th><th>90</th><th>100</th><th>110</th><th>120</th><th>130</th></tr>
-          <tr><th>cụm/frame</th><td>9,0</td><td>14,4</td><td>19,8</td><td>25,1</td><td>30,5</td><td>35,9</td><td>34,9</td><td>34,0</td><td>33,1</td></tr>
+          <tr><th>cụm/frame</th><td>0,0</td><td>12,9</td><td>38,1</td><td>42,9</td><td>45,3</td><td>46,6</td><td>47,3</td><td>47,6</td><td>47,8</td></tr>
         </table></div>
-        <div class="whybox"><b>Vì sao có rate:</b> bảng đo là số cụm <b>đang sống</b> (trạng thái dừng), generator sinh theo <b>nhịp 0,1 s</b>. Cụm sống trung bình T s ⇒ alive = rate × K ⇒ rate = N_visible / K. Ví dụ @100 km/h: T = 1,2 s ⇒ K ≈ 12,5 ⇒ rate ≈ 2,9 cụm/chu kỳ.</div>
+        <div class="whybox"><b>Vì sao có rate:</b> bảng đo là <b>tồn kho trong hộp 20 m</b> (trạng thái dừng), generator sinh theo <b>nhịp 0,1 s</b>. Cụm sống trung bình T s, mỗi chu kỳ tan với xác suất 1 − e<sup>−Δt/T</sup>; hộp giữ được n = ⌊20/d_step⌋ scan ⇒ tồn kho = rate × K<sub>box</sub>. Ví dụ @100 km/h, wfh = 1 mm: T = 1,2 s, K<sub>box</sub> ≈ 6,09 ⇒ rate ≈ 46,6/6,09 ≈ <b>7,7</b> cụm/chu kỳ.</div>
         <ul class="facts"><li>rate neo tại wfh tham chiếu <b>1 mm</b> — wfh chỉ đổi T</li><li>rate giữ <b>phân số</b>, cộng dồn phần lẻ (<b>_spawn_credit</b>) — làm tròn lệch 30–44% ở tốc độ thấp</li><li>Slab dài |v|·Δt (1,4 m @50 · 2,8 @100 · 3,6 @130), rộng 3,4 m, cao 1,5 m</li></ul>
-        <div class="formula">rate = N_visible(v) / K,   K = 1 / (1 − e^(−Δt/T))
-r ~ 0,3012 · e^(0,8·Z),   Z ~ N(0,1)</div>
-        <div class="codechip">spray/plume.py:26 (bảng đo) · :181 · spray/plume_state.py:222</div>
+        <div class="formula">rate = N_visible(v) / K_box
+K_box = (1 − p^(n+1)) / (1 − p),  p = e^(−Δt/T)
+n = ⌊20 / d_step⌋,  r ~ min(0,3012 · e^(0,8·Z), 1,937)</div>
+        <div class="codechip">spray/plume.py:26 · :190 · spray/plume_state.py:225 · ADR-0009</div>
       </div>
       <div class="art">
         <span class="ghost">02</span>
@@ -538,31 +544,35 @@ points_out = real_remaining + detections</div>
     <div class="ft"><span>Phần 2 · Method · Bước 6</span><span class="pg"></span></div>
   </section>
 
-  <!-- 10 · PAPER VS REPO -->
+  <!-- 10 · GEN VS REAL @ 26–30 m -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
-    <div class="kicker">Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step</div>
-    <h2>Đối chiếu: số cụm và mật độ</h2>
-    <p class="lead">Thật: 81 bag Crafter_static · sinh: 8 seed · Δ = d_step chính xác · cùng hộp đo 18–38 m sau mặt đuôi xe.</p>
-    <div class="chart-grid">
-      <figure style="display:flex;align-items:center;justify-content:center;color:#77736e">Hình đang đo lại</figure>
-      <figure style="display:flex;align-items:center;justify-content:center;color:#77736e">Hình đang đo lại</figure>
+    <div class="kicker">Generator vs spray thật · nghiệm thu 04/12 · cửa sổ 26–30 m</div>
+    <h2>Đối chiếu: số cụm theo tốc độ</h2>
+    <p class="lead">Crafter · itr=1 · wfh ghim 1,0 mm · 16 seed · cùng hộp 20 m × 3,4 m × (0,15; 1,5] m. 70–130 so trực tiếp; 50/60 theo paper Fig. 4.</p>
+    <div class="chart-grid" style="grid-template-columns:1.5fr .86fr;align-items:start">
+      <figure><img src="chart-26-30.png" alt="Cụm/frame: đích bảng cal và generator 16 seed theo 9 tốc độ" style="max-height:320px"><figcaption><b>Đường liền</b> = đích bảng cal (thật, itr=1) · <b>nét đứt</b> = generator 16 seed, dải CI. 120–130 là mốc mô hình bão hoà.</figcaption></figure>
+      <div class="ratio-cards">
+        <div><em>70–90</em><b>0,85 · 0,87 · 0,92×</b><span>thiếu 8–15%</span></div>
+        <div><em>100–110</em><b>0,95 · 1,01×</b><span>đạt, trong CI</span></div>
+        <div><em>120–130</em><b>1,05 · 1,01×</b><span>mô hình, tự nhất quán</span></div>
+        <div><em>50 / 60</em><b>0 / 12,9</b><span>paper Fig. 4</span></div>
+      </div>
     </div>
-    <div class="takeaway"><b>Thiếu số cụm 0,20–0,37×.</b> Điểm/cụm p50 nay cao hơn thật từ 80 km/h trở lên.</div>
+    <div class="takeaway"><b>Sinh bám đích 0,85–1,05×.</b> Ba mốc 70–90 thiếu 8–15% — đúng hệ số thể tích (f_z 0,90–0,97 + K_box slab cuối thừa 5–7%), không phải lỗi bảng.</div>
     <div class="ft"><span>Phần 2 · Đối chiếu (1/2)</span><span class="pg"></span></div>
   </section>
 
-  <!-- 11 · COMPARE: SHAPE & TAIL -->
+  <!-- 11 · GEN VS REAL @ 50 m -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
-    <div class="kicker">Generator vs spray thật · đo lại 03/12 · sau ADR-0008 · Δ = d_step</div>
-    <h2>Đối chiếu: hình dạng và đuôi</h2>
-    <p class="lead">Bán kính và đuôi phân bố điểm/cụm theo 9 tốc độ — cùng phép đo, cùng hộp 18–38 m.</p>
-    <div class="chart-grid">
-      <figure style="display:flex;align-items:center;justify-content:center;color:#77736e">Hình đang đo lại</figure>
-      <figure style="display:flex;align-items:center;justify-content:center;color:#77736e">Hình đang đo lại</figure>
+    <div class="kicker">Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m</div>
+    <h2>Đối chiếu: cự ly 50 m</h2>
+    <p class="lead">Crafter receding · itr=1 · cùng hộp đo, cùng DBSCAN góc 0,7°/minPts 3 · 3 bag/tốc độ ⇒ CI rộng. Đo 03/12, bảng rate trước ADR-0009 — đọc xu hướng, không phải nghiệm thu hiện hành.</p>
+    <div class="chart-grid" style="grid-template-columns:1fr">
+      <figure><img src="chart-50m.png" alt="Cụm/frame và det/frame: spray thật vs generator tại cự ly 45–55 m" style="max-height:340px;display:block;margin:0 auto"><figcaption><b>Trái:</b> cụm/frame — sinh/thật 0,81–1,10× tới 80 km/h, rồi 1,67–7,62× @90–130. <b>Phải:</b> det/frame — 0,32–0,44× @50–70, vượt 1,65–2,55× từ 100.</figcaption></figure>
     </div>
-    <div class="takeaway"><b>Bán kính sinh cũng tăng 0,42→1,14 m,</b> vượt thật 1,5–2,1× @90–110. Đuôi p95: thật 2,4× @50, sinh 2,0× @120.</div>
+    <div class="takeaway"><b>Xu hướng: càng nhanh càng lệch.</b> Cụm/frame sinh bắt kịp thật tới 80 km/h; từ 90 km/h cả cụm và det đều vượt — mẫu chỉ 8–24 frame/tốc độ nên CI rất rộng.</div>
     <div class="ft"><span>Phần 2 · Đối chiếu (2/2)</span><span class="pg"></span></div>
   </section>
 
@@ -571,13 +581,13 @@ points_out = real_remaining + detections</div>
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Visualize</span></div>
     <div class="kicker">Visualize</div>
     <h2>Generator trong chuyển động</h2>
-    <p class="lead">Ba clip render từ chính code <code>spray/</code> — cùng tham số với lúc train: cụm sinh sau đuôi xe, trôi theo gió/drag, tan theo T; tia LiDAR cắt quả cầu mỗi chu kỳ 0,1 s.</p>
+    <p class="lead">Ba clip 30 m render từ chính code <code>spray/</code> — cửa sổ cal mới: 60 km/h thưa theo paper Fig. 4; 120 km/h bão hoà; 130 km/h wfh 0,75 cho trail ngắn (T = 1,4 s).</p>
     <div class="vid-grid">
-      <figure><video src="gen_60kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 60 km/h</b> — ngưỡng kích hoạt, cụm thưa, sống ngắn</figcaption></figure>
-      <figure><video src="gen_100kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 100 km/h</b> — tốc độ đối chiếu với Fig. 4/10/11 của paper</figcaption></figure>
-      <figure><video src="gen_120kmh.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 120 km/h</b> — wfh = 1 mm · cùng script viz_gen</figcaption></figure>
+      <figure><video src="gen_60kmh_30m.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 60 km/h @30 m</b> — rate 3,0 theo Fig. 4 · 29,4 det/frame, 15,1 cụm sống</figcaption></figure>
+      <figure><video src="gen_120kmh_30m.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 120 km/h @30 m</b> — bão hoà · 1.039,8 det/frame, 128,8 cụm sống</figcaption></figure>
+      <figure><video src="gen_130kmh_wfh075_30m.mp4" muted loop autoplay playsinline controls></video><figcaption><b>Generator · 130 km/h @30 m</b> — wfh 0,75 mm · 993,6 det/frame, 106,1 cụm sống</figcaption></figure>
     </div>
-    <div class="callout" style="margin-top:14px"><div><b>Đọc kèm slide trước:</b> 3 chart nối hình với số — số cụm thiếu 0,20–0,37×; điểm/cụm và bán kính lại vượt thật ở tốc độ cao.</div></div>
+    <div class="callout" style="margin-top:14px"><div><b>Đọc kèm slide trước:</b> clip 30 m khớp cửa sổ cal 26–30 m; 60 km/h cố ý thưa theo paper, 120–130 cho thấy trạng thái bão hoà của plume.</div></div>
     <div class="ft"><span>Phần 2 · Generator trong chuyển động</span><span class="pg"></span></div>
   </section>
 
