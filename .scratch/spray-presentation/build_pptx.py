@@ -149,7 +149,7 @@ def footer(slide, label):
     line.line.fill.background()
     line.shadow.inherit = False
     text(slide, ML, H - 0.42, 8.0, 0.22, label, size=8.5, color=MUTED)
-    text(slide, W - MR - 1.6, H - 0.42, 1.6, 0.22, f"{_page[0]:02d} / 20", size=8.5,
+    text(slide, W - MR - 1.6, H - 0.42, 1.6, 0.22, f"{_page[0]:02d} / 21", size=8.5,
          color=MUTED, font=MONO, align=PP_ALIGN.RIGHT)
 
 
@@ -534,28 +534,61 @@ def s10_charts():
 def s10b_shape():
     s = new_slide()
     header(s, "Phần 2 · Đối chiếu")
-    kicker(s, 0.95, "Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m")
-    title(s, 1.18, "Đối chiếu: cự ly 50 m", size=34)
-    lead(s, 1.76, "Crafter receding · itr=1 · cùng hộp đo, cùng DBSCAN góc 0,7°/minPts 3 · "
-                  "3 bag/tốc độ ⇒ CI rộng. Đo 03/12, bảng rate trước ADR-0009 — đọc "
-                  "xu hướng, không phải nghiệm thu hiện hành.", w=11.4, size=10.5)
+    kicker(s, 0.95, "Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m · hộp 50 m")
+    title(s, 1.18, "Đối chiếu 50 m — giới hạn ngoại suy", size=34)
+    lead(s, 1.76, "Crafter · itr=1 · ego đỗ · hộp 50 m sau đuôi (phủ hết vệt) · DBSCAN "
+                  "góc 0,7°/minPts 3 · 3 bag/tốc độ. Paper Fig. 11b đo object 50 m, "
+                  "vùng spray không ghi kích thước.", w=11.4, size=10.5)
 
     card(s, ML, 2.10, CW, 4.18, fill=WHITE)
-    add_figure(s, "chart-50m.png", ML + 1.05, 2.20, 9.65)
-    text(s, ML + 1.05, 5.90, 9.65, 0.30,
+    add_figure(s, "chart-50m-box50.png", ML + 0.95, 2.20, 9.80)
+    text(s, ML + 0.95, 6.02, 9.80, 0.30,
          [("Trái: cụm/frame", {"bold": True, "color": BLUEINK}),
-          (" — sinh/thật 0,81–1,10× tới 80 km/h, rồi 1,67–7,62× @90–130.  ", {}),
+          (" — thật 1,0→16,0; sinh ~1,0 (DBSCAN toàn vùng gộp plume).  ", {}),
           ("Phải: det/frame", {"bold": True, "color": BLUEINK}),
-          (" — 0,32–0,44× @50–70, vượt 1,65–2,55× từ 100.", {})],
+          (" — thật 45→418; sinh 0→142. Paper: 20 / 43 / 70 cụm @80/100/130.", {})],
          size=8, color=MUTED, spacing=1.35)
 
     card(s, ML, 6.38, CW, 0.48, fill=PALE, line=None, accent=BLUE)
     text(s, ML + 0.22, 6.46, CW - 0.44, 0.32,
-         [("Xu hướng: càng nhanh càng lệch. ", {"bold": True}),
-          ("Cụm/frame sinh bắt kịp thật tới 80 km/h; từ 90 km/h cả cụm và det đều "
-           "vượt — mẫu chỉ 8–24 frame/tốc độ nên CI rất rộng.", {})],
-         size=10, color=INK)
+         [("Hộp 50 m sửa được vệt thật, nhưng generator không ngoại suy được. ", {"bold": True}),
+          ("@100 km/h: thật 11,2 cụm / 276 det; sinh 1,1 / 84; paper 43 / 1.000. "
+           "50 m chỉ để chẩn đoán, không phải target calibration.", {})],
+         size=9.5, color=INK)
     footer(s, "Phần 2 · Đối chiếu (2/2)")
+
+
+def s10c_fig10():
+    s = new_slide()
+    header(s, "Phần 2 · Visualize")
+    kicker(s, 0.95, "Visualize · Paper Fig. 10 · static")
+    title(s, 1.18, "Một scan: thật vs mô phỏng", size=34)
+    lead(s, 1.80, "VW Crafter · 100 km/h · ego đỗ · xe ở ~40,6 m · wfh 1,0 mm. Trái: "
+                  "scan thật từ Crafter_static. Phải: cùng nền + plume generator sau "
+                  "raycast.", w=11.4, size=10.5)
+
+    card(s, ML, 2.05, 6.15, 4.72, fill=WHITE)
+    add_figure(s, "fig10-static-100kmh-40m.png", ML + 0.42, 2.14, 5.30)
+    text(s, ML + 0.10, 6.38, 5.95, 0.30,
+         [("Cam", {"bold": True, "color": BLUEINK}),
+          (" = điểm thật / mô phỏng trong vùng spray; xanh = nền tĩnh; "
+           "hộp nét đứt = box Crafter.", {})],
+         size=8, color=MUTED, spacing=1.35)
+
+    x, w = ML + 6.55, 5.15
+    bullets(s, x, 2.15, w, [
+        "Thật: scan 100 km/h, itr=1, car centre 40,6 m; ego đứng yên.",
+        "Mô phỏng: cùng nền, generator warm-start 7 frame, raycast 54.750 tia → 116 det.",
+        "Khác biệt: vệt thật dày và liền; plume sinh thưa hơn, bám sát đuôi xe.",
+        "Nguồn: Crafter_static · fig10-static-100kmh-40m.png",
+    ], size=10.5)
+    card(s, x, 5.95, w, 0.95, fill=PALE, line=None, accent=BLUE)
+    text(s, x + 0.18, 6.05, w - 0.32, 0.78,
+         [("Đọc cùng slide trước: ", {"bold": True}),
+          ("số cụm/frame đo trong hộp 50 m nên chỉ là một phần của vệt; "
+           "hình này cho thấy mật độ và độ dài.", {})],
+         size=9, color=INK, spacing=1.35)
+    footer(s, "Phần 2 · Visualize · Fig. 10")
 
 
 def s11_videos():
@@ -1076,6 +1109,7 @@ s_steps(6, "06 · Apply attenuation", None, "Suy hao và ghép",
         "atten", "LiDAR · I giảm theo L · real return")
 s10_charts()
 s10b_shape()
+s10c_fig10()
 s11_videos()
 s12_pipeline()
 s13_normalize()

@@ -216,19 +216,34 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 11 — Đối chiếu: cự ly 50 m (layout: 1 chart đôi + takeaway) — ✱ SỬA
+## SLIDE 11 — Đối chiếu 50 m — giới hạn ngoại suy (layout: 1 chart đôi + takeaway) — ✱ SỬA
 
-- **Kicker:** Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m
-- **Tiêu đề:** Đối chiếu: cự ly 50 m
-- **Lead (1 dòng):** Crafter receding · itr=1 · cùng hộp đo, cùng DBSCAN góc 0,7°/minPts 3 · 3 bag/tốc độ ⇒ CI rộng. Đo 03/12, bảng rate trước ADR-0009 — đọc xu hướng, không phải nghiệm thu hiện hành.
-- **Chart:** `[IMG chart-50m.png]` — trái cụm/frame, phải det/frame; thật (liền) vs sinh (đứt), dải CI95.
-- **Takeaway (1 dòng):** Xu hướng: càng nhanh càng lệch. Cụm/frame sinh bắt kịp thật tới 80 km/h; từ 90 km/h cả cụm và det đều vượt — mẫu chỉ 8–24 frame/tốc độ nên CI rất rộng.
+- **Kicker:** Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m · hộp 50 m
+- **Tiêu đề:** Đối chiếu 50 m — giới hạn ngoại suy
+- **Lead (1 dòng):** Crafter · itr=1 · ego đỗ · hộp **50 m** sau đuôi (phủ hết vệt) · DBSCAN góc 0,7°/minPts 3 · 3 bag/tốc độ. Paper Fig. 11b đo object 50 m, vùng spray không ghi kích thước.
+- **Chart:** `[IMG chart-50m-box50.png]` — trái cụm/frame (thật 1,0→16,0; sinh ~1,0); phải det/frame (thật 45→418; sinh 0→142). Paper: 20 / 43 / 70 cụm @80/100/130.
+- **Takeaway (1 dòng):** Hộp 50 m sửa được vệt thật, nhưng generator không ngoại suy được. @100 km/h: thật 11,2 cụm / 276 det; sinh 1,1 / 84; paper 43 / 1.000. 50 m chỉ để chẩn đoán, không phải target calibration.
 - **Footer:** Phần 2 · Đối chiếu (2/2)
-- **Nguồn:** `docs/measurements/gen-vs-real-at-50m.md` · `.scratch/roadspray-cal/tmp/gen_50m.json`
+- **Nguồn:** `docs/measurements/gen-vs-real-at-50m-box50.md` · `.scratch/roadspray-cal/tmp/plume_crafter_v8_box50.jsonl` · `gen_50m_box50.json`
 
 ---
 
-## SLIDE 12 — Generator trong chuyển động (layout: 3 video clip) — ✱ SỬA
+## SLIDE 12 — Một scan: thật vs mô phỏng (layout: ảnh 2 panel + facts) — ✚ MỚI
+
+- **Kicker:** Visualize · Paper Fig. 10 · static
+- **Tiêu đề:** Một scan: thật vs mô phỏng
+- **Lead:** VW Crafter · 100 km/h · ego đỗ · xe ở ~40,6 m · wfh 1,0 mm. Trái: scan thật từ `Crafter_static`. Phải: cùng nền + plume generator sau raycast.
+- **Ảnh:** `[IMG fig10-static-100kmh-40m.png]` — cam = điểm thật/mô phỏng trong vùng spray; xanh = nền tĩnh; hộp nét đứt = box Crafter.
+- **Facts:**
+  - Thật: scan 100 km/h, itr=1, car centre **40,6 m**; ego đứng yên.
+  - Mô phỏng: cùng nền, generator warm-start 7 frame, raycast 54.750 tia → **116 det**.
+  - Khác biệt: vệt thật dày và liền; plume sinh thưa hơn, bám sát đuôi xe.
+- **Nguồn:** `Crafter_static` · `.scratch/spray-presentation/fig10-static-100kmh-40m.png`
+- **Footer:** Phần 2 · Visualize · Fig. 10
+
+---
+
+## SLIDE 13 — Generator trong chuyển động (layout: 3 video clip) — ✱ SỬA
 
 - **Kicker:** Visualize
 - **Tiêu đề:** Generator trong chuyển động
@@ -241,7 +256,7 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 13 — Train trên nuScenes · đo trên SSPP (layout: metro, 7 trạm) — ✱ SỬA
+## SLIDE 14 — Train trên nuScenes · đo trên SSPP (layout: metro, 7 trạm) — ✱ SỬA
 
 - **Kicker:** Training pipeline
 - **Tiêu đề:** Train trên nuScenes · đo trên SSPP
@@ -258,7 +273,7 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 14 — Chuẩn hoá nuScenes → plume context (layout: 5 bước) — giữ nguyên
+## SLIDE 15 — Chuẩn hoá nuScenes → plume context (layout: 5 bước) — giữ nguyên
 
 - **Kicker:** nuScenes → plume context
 - **Tiêu đề:** Năm bước chuẩn hoá
@@ -278,7 +293,7 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 15 — Sinh plume trước khi train (layout: cache) — giữ nguyên
+## SLIDE 16 — Sinh plume trước khi train (layout: cache) — giữ nguyên
 
 - **Kicker:** Offline · một lần
 - **Tiêu đề:** Sinh plume trước khi train
@@ -292,7 +307,7 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 16 — Hai arm · một biến (layout: A/B) — ✱ chỉnh nhẹ
+## SLIDE 17 — Hai arm · một biến (layout: A/B) — ✱ chỉnh nhẹ
 
 - **Kicker:** Hai arm · một biến
 - **Tiêu đề:** Khác đúng một bước
@@ -314,7 +329,7 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 17 — Boot gate trước khi đốt GPU (layout: chain, 6 node) — giữ nguyên
+## SLIDE 18 — Boot gate trước khi đốt GPU (layout: chain, 6 node) — giữ nguyên
 
 - **Kicker:** Fail sớm
 - **Tiêu đề:** Boot gate trước khi đốt GPU
@@ -331,7 +346,7 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 18 — Vòng train có kiểm chứng plume (layout: vòng lặp) — giữ nguyên
+## SLIDE 19 — Vòng train có kiểm chứng plume (layout: vòng lặp) — giữ nguyên
 
 - **Kicker:** 2.000 iteration
 - **Tiêu đề:** Vòng train có kiểm chứng plume
@@ -345,7 +360,7 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 19 — Eval zero-shot trên SSPP (layout: lanes) — ✱ SỬA theo plan + ticket 14
+## SLIDE 20 — Eval zero-shot trên SSPP (layout: lanes) — ✱ SỬA theo plan + ticket 14
 
 - **Kicker:** SSPP · 3-fold leave-speed-out
 - **Tiêu đề:** Eval zero-shot trên SSPP
@@ -369,7 +384,7 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 
 ---
 
-## SLIDE 20 — Định nghĩa metric (layout: 3 khối + ma trận nhãn) — giữ nguyên
+## SLIDE 21 — Định nghĩa metric (layout: 3 khối + ma trận nhãn) — giữ nguyên
 
 - **Kicker:** Định nghĩa
 - **Tiêu đề:** Đo cái gì, khớp thế nào

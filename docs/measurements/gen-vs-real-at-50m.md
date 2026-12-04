@@ -6,6 +6,9 @@
 > radius cap 1,937 m. Xem ADR-0009 + `docs/measurements/gen-vs-real-18-38.md` §8.9.
 > Không dùng các số dưới đây để so trực tiếp Fig. 11b (paper đo ở 50 m; pipeline
 > này chưa tái lập được — xem caveat bên dưới).
+>
+> **2026-12-04:** bảng dưới dùng hộp **20 m**, cắt cụt vệt ở cự ly 50 m.
+> Đo lại với **hộp 50 m** ở `docs/measurements/gen-vs-real-at-50m-box50.md`.
 
 Ngày: 2026-12-03 · Cửa sổ: car centre 45–55 m · itr_after_water = 1 (khớp wfh = 1,0 mm vế sinh) · Δ = 1,0 m · hộp 20 m sau đuôi, rộng 3,4 m, cao (0,15; 1,5] m · cùng toán tử hai vế (DBSCAN góc 0,7°/minPts 3).
 

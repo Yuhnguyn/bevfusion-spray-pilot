@@ -265,6 +265,12 @@ h2{font-size:46px;line-height:1.05;letter-spacing:-.05em;font-weight:700;margin:
 .ratio-cards em{font:10.5px "IBM Plex Mono",monospace;color:var(--blue-ink);font-style:normal;letter-spacing:.06em}
 .ratio-cards b{display:block;font:600 16px "IBM Plex Mono",monospace;color:var(--ink);margin:3px 0 2px}
 .ratio-cards span{font-size:11px;color:var(--muted);line-height:1.35}
+.fig10{display:grid;grid-template-columns:1.08fr .92fr;gap:26px;flex:1;align-items:center;margin-top:12px}
+.fig10 figure{background:#fff;border:1px solid var(--line);border-radius:16px;padding:9px;margin:0}
+.fig10 img{width:100%;max-height:400px;object-fit:contain;display:block;border-radius:7px}
+.fig10 figcaption{font-size:10.5px;line-height:1.4;color:var(--muted);padding-top:7px}
+.fig10 .facts{margin-top:0}
+.fig10 .facts li{font-size:12.5px}
 /* video slide */
 .vid-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-top:18px}
 .vid-grid figure{background:#fff;border:1px solid var(--line);border-radius:15px;padding:10px;margin:0}
@@ -563,20 +569,43 @@ points_out = real_remaining + detections</div>
     <div class="ft"><span>Phần 2 · Đối chiếu (1/2)</span><span class="pg"></span></div>
   </section>
 
-  <!-- 11 · GEN VS REAL @ 50 m -->
+  <!-- 11 · GEN VS REAL @ 50 m, hộp 50 m -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Đối chiếu</span></div>
-    <div class="kicker">Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m</div>
-    <h2>Đối chiếu: cự ly 50 m</h2>
-    <p class="lead">Crafter receding · itr=1 · cùng hộp đo, cùng DBSCAN góc 0,7°/minPts 3 · 3 bag/tốc độ ⇒ CI rộng. Đo 03/12, bảng rate trước ADR-0009 — đọc xu hướng, không phải nghiệm thu hiện hành.</p>
+    <div class="kicker">Generator vs spray thật · Fig. 11b · cửa sổ 45–55 m · hộp 50 m</div>
+    <h2>Đối chiếu 50 m — giới hạn ngoại suy</h2>
+    <p class="lead">Crafter · itr=1 · ego đỗ · hộp <b>50 m</b> sau đuôi (phủ hết vệt) · DBSCAN góc 0,7°/minPts 3 · 3 bag/tốc độ. Paper Fig. 11b đo object 50 m, vùng spray không ghi kích thước.</p>
     <div class="chart-grid" style="grid-template-columns:1fr">
-      <figure><img src="chart-50m.png" alt="Cụm/frame và det/frame: spray thật vs generator tại cự ly 45–55 m" style="max-height:340px;display:block;margin:0 auto"><figcaption><b>Trái:</b> cụm/frame — sinh/thật 0,81–1,10× tới 80 km/h, rồi 1,67–7,62× @90–130. <b>Phải:</b> det/frame — 0,32–0,44× @50–70, vượt 1,65–2,55× từ 100.</figcaption></figure>
+      <figure><img src="chart-50m-box50.png" alt="Cụm/frame và det/frame tại 50 m với hộp 50 m: spray thật vs generator" style="max-height:320px;display:block;margin:0 auto"><figcaption><b>Trái:</b> cụm/frame — thật 1,0→16,0; sinh ~1,0 (DBSCAN toàn vùng gộp plume). <b>Phải:</b> det/frame — thật 45→418; sinh 0→142. Paper: <b>20 / 43 / 70</b> cụm @80/100/130.</figcaption></figure>
     </div>
-    <div class="takeaway"><b>Xu hướng: càng nhanh càng lệch.</b> Cụm/frame sinh bắt kịp thật tới 80 km/h; từ 90 km/h cả cụm và det đều vượt — mẫu chỉ 8–24 frame/tốc độ nên CI rất rộng.</div>
+    <div class="takeaway"><b>Hộp 50 m sửa được vệt thật, nhưng generator không ngoại suy được.</b> @100 km/h: thật 11,2 cụm / 276 det; sinh 1,1 / 84; paper 43 / 1.000. 50 m chỉ để chẩn đoán, không phải target calibration.</div>
     <div class="ft"><span>Phần 2 · Đối chiếu (2/2)</span><span class="pg"></span></div>
   </section>
 
-  <!-- 11 · VIDEOS -->
+  <!-- 12 · FIG. 10: SINGLE SCAN REAL VS SIM -->
+  <section class="slide">
+    <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Visualize</span></div>
+    <div class="kicker">Visualize · Paper Fig. 10 · static</div>
+    <h2>Một scan: thật vs mô phỏng</h2>
+    <p class="lead">VW Crafter · 100 km/h · ego đỗ · xe ở ~40,6 m · wfh 1,0 mm. Trái: scan thật từ <code>Crafter_static</code>. Phải: cùng nền + plume generator sau raycast.</p>
+    <div class="fig10">
+      <figure><img src="fig10-static-100kmh-40m.png" alt="Scan thật và mô phỏng của VW Crafter ở 100 km/h, khoảng 40 m">
+        <figcaption>Cam = điểm thật / mô phỏng trong vùng spray; xanh = nền tĩnh. Hộp nét đứt = box Crafter.</figcaption>
+      </figure>
+      <div>
+        <ul class="facts">
+          <li><b>Thật:</b> scan 100 km/h, itr=1, car centre <b>40,6 m</b>; ego đứng yên.</li>
+          <li><b>Mô phỏng:</b> cùng nền, generator warm-start 7 frame, raycast 54.750 tia → <b>116 det</b>.</li>
+          <li><b>Khác biệt:</b> vệt thật dày và liền; plume sinh thưa hơn, bám sát đuôi xe.</li>
+          <li><b>Nguồn:</b> <code>Crafter_static</code> · <code>fig10-static-100kmh-40m.png</code></li>
+        </ul>
+        <div class="callout" style="margin-top:14px"><div><b>Đọc cùng slide trước:</b> hình cho thấy khác biệt mật độ/độ dài; số cụm/frame ở slide trước là trung bình trong hộp 50 m; hình này cho thấy cấu trúc điểm của một scan.</div></div>
+      </div>
+    </div>
+    <div class="ft"><span>Phần 2 · Visualize · Fig. 10</span><span class="pg"></span></div>
+  </section>
+
+  <!-- 12 · VIDEOS -->
   <section class="slide">
     <div class="hd"><span class="brand"><i></i>BEVFusion × Road Spray</span><span>Phần 2 · Visualize</span></div>
     <div class="kicker">Visualize</div>
