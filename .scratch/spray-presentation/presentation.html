@@ -590,12 +590,12 @@ points_out = real_remaining + detections</div>
     <p class="lead">VW Crafter · 100 km/h · ego đỗ · xe ở ~40,6 m · wfh 1,0 mm. Trái: scan thật từ <code>Crafter_static</code>. Phải: cùng nền + plume generator sau raycast.</p>
     <div class="fig10">
       <figure><img src="fig10-static-100kmh-40m.png" alt="Scan thật và mô phỏng của VW Crafter ở 100 km/h, khoảng 40 m">
-        <figcaption>Cam = điểm thật / mô phỏng trong vùng spray; xanh = nền tĩnh. Hộp nét đứt = box Crafter.</figcaption>
+        <figcaption>Cam = spray trong vùng 20 m sau đuôi; xanh = nền / ego. Hộp nét đứt = box Crafter.</figcaption>
       </figure>
       <div>
         <ul class="facts">
           <li><b>Thật:</b> scan 100 km/h, itr=1, car centre <b>40,6 m</b>; ego đứng yên.</li>
-          <li><b>Mô phỏng:</b> cùng nền, generator warm-start 7 frame, raycast 54.750 tia → <b>116 det</b>.</li>
+          <li><b>Mô phỏng:</b> cùng nền, generator warm-start 20 frame (từ ~12 m), raycast 54.750 tia → <b>216 det</b>.</li>
           <li><b>Khác biệt:</b> vệt thật dày và liền; plume sinh thưa hơn, bám sát đuôi xe.</li>
           <li><b>Nguồn:</b> <code>Crafter_static</code> · <code>fig10-static-100kmh-40m.png</code></li>
         </ul>

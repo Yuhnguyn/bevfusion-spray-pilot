@@ -578,7 +578,7 @@ def s10c_fig10():
     x, w = ML + 6.55, 5.15
     bullets(s, x, 2.15, w, [
         "Thật: scan 100 km/h, itr=1, car centre 40,6 m; ego đứng yên.",
-        "Mô phỏng: cùng nền, generator warm-start 7 frame, raycast 54.750 tia → 116 det.",
+        "Mô phỏng: cùng nền, generator warm-start 20 frame (từ ~12 m), raycast 54.750 tia → 216 det.",
         "Khác biệt: vệt thật dày và liền; plume sinh thưa hơn, bám sát đuôi xe.",
         "Nguồn: Crafter_static · fig10-static-100kmh-40m.png",
     ], size=10.5)

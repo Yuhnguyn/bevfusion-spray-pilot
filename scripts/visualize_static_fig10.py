@@ -86,13 +86,23 @@ def main() -> None:
     lateral = np.array([-motion[1], motion[0]])
     yaw = float(np.arctan2(motion[1], motion[0]))
 
+    # Track của ibeo chỉ bắt đầu khi xe đã ở ~29,8 m; các frame trước đó vẫn
+    # phải có box để generator có lịch sử plume. Ngoại suy lùi theo tốc độ,
+    # chỉ dùng khi xe còn cách ego >= 12 m (tránh box nằm sau cảm biến).
+    speed_mps = SPEED / 3.6
+    first = track[0]
     frames = []
     for i, cloud in enumerate(clouds):
         nearest = int(np.argmin(np.abs(track[:, 0] - stamps[i])))
-        if abs(track[nearest, 0] - stamps[i]) > 0.30:
-            continue
-        centre = track[nearest, 1:4]
+        if abs(track[nearest, 0] - stamps[i]) <= 0.30:
+            centre = track[nearest, 1:4].copy()
+        else:
+            dt = first[0] - stamps[i]
+            centre = first[1:4].copy()
+            centre[:2] -= motion * speed_mps * dt
         rng = float(np.hypot(centre[0], centre[1]))
+        if rng < 12.0:
+            continue
         frames.append((i, centre, rng))
     target_i, centre, target_r = min(frames, key=lambda f: abs(f[2] - TARGET_M))
     print(f"target frame {target_i}: car {target_r:.1f} m, {len(frames)} frame")
@@ -116,6 +126,17 @@ def main() -> None:
     state = PlumeState()
     cfg = PlumeConfig(water_film_mm=WFH, sample_water_film=False)
     clean = cloud[~residual]
+    height = height_above_plane(cloud, coef)
+    along_all = cloud[:, :2] @ motion
+    lat_all = cloud[:, :2] @ lateral
+    rear = float(centre[:2] @ motion) - DIMS["length"] / 2.0
+    centre_t = float(centre[:2] @ lateral)
+    behind_box = (
+        (along_all <= rear) & (along_all >= rear - 20.0)
+        & (np.abs(lat_all - centre_t) <= DIMS["width"] / 2.0)
+        & (height > H_ABOVE_M) & (height <= 1.5)
+    )
+    spray_real = residual & behind_box
     for j, (idx, c, _r) in enumerate(frames):
         if idx > target_i:
             break
@@ -138,11 +159,12 @@ def main() -> None:
                         road_z_m=road_z, rng=np.random.default_rng(4242),
                         config=RaycastConfig(max_distance_m=50.0))
     sim = ray.detections
-    print("sim det", len(sim), "alive", len(state.select_alive()))
+    print("sim det", len(sim), "alive", len(state.select_alive()), "warm frames", sum(1 for f in frames if f[0] <= target_i))
 
     real_lat, real_along = ego_xy(cloud)
-    res_lat, res_along = ego_xy(cloud[residual])
+    res_lat, res_along = ego_xy(cloud[spray_real])
     sim_lat, sim_along = ego_xy(sim)
+    print("sim along p0/25/50/75/100", np.percentile(sim_along, [0, 25, 50, 75, 100]).round(1))
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.2, 5.6), facecolor="white")
     for ax, title in ((ax1, "(a) Measured point cloud"),
@@ -161,7 +183,7 @@ def main() -> None:
     ax1.scatter(real_lat, real_along, s=2.4, c="#5666c8", alpha=0.55,
                 linewidths=0)
     ax1.scatter(res_lat, res_along, s=7.0, c="#d9480f", alpha=0.9,
-                linewidths=0, label="real returns")
+                linewidths=0, label="real spray")
     ax1.legend(loc="upper left", fontsize=7.5, frameon=False)
     car_along = float(centre[:2] @ motion)
     car_lat = float(centre[:2] @ lateral)

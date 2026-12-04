@@ -96,8 +96,9 @@ PY
 
 - Bag: `Crafter_static/2021-09-09-11-23-21_0.bag`, `itr=1`, frame 28, car centre
   **40,6 m**.
-- Trái: scan thật. Phải: cùng nền tĩnh + plume generator warm-start 7 frame,
-  raycast 54.750 tia (30 ring) → **116 det**.
+- Trái: scan thật. Phải: cùng nền tĩnh + plume generator warm-start 20 frame
+  (ngoại suy lùi từ ~12 m), raycast 54.750 tia (30 ring) → **216 det**.
 - Panel phải không giữ spray thật trong hộp sau đuôi; chỉ giữ nền tĩnh và
-  plume sinh, nên so trực tiếp được với panel trái.
+  plume sinh. Panel trái chỉ tô cam spray trong hộp 20 m sau đuôi; điểm
+  0–10 m là thân ego/ground nên để xanh, không phải spray.
 - Tái lập: `python scripts/visualize_static_fig10.py`.

@@ -233,10 +233,10 @@ _(50/60 paper Fig. 4; 70–110 đo tại 26–30 m, itr=1; 120/130 mô hình. H�
 - **Kicker:** Visualize · Paper Fig. 10 · static
 - **Tiêu đề:** Một scan: thật vs mô phỏng
 - **Lead:** VW Crafter · 100 km/h · ego đỗ · xe ở ~40,6 m · wfh 1,0 mm. Trái: scan thật từ `Crafter_static`. Phải: cùng nền + plume generator sau raycast.
-- **Ảnh:** `[IMG fig10-static-100kmh-40m.png]` — cam = điểm thật/mô phỏng trong vùng spray; xanh = nền tĩnh; hộp nét đứt = box Crafter.
+- **Ảnh:** `[IMG fig10-static-100kmh-40m.png]` — cam = spray trong vùng 20 m sau đuôi; xanh = nền / ego; hộp nét đứt = box Crafter.
 - **Facts:**
   - Thật: scan 100 km/h, itr=1, car centre **40,6 m**; ego đứng yên.
-  - Mô phỏng: cùng nền, generator warm-start 7 frame, raycast 54.750 tia → **116 det**.
+  - Mô phỏng: cùng nền, generator warm-start 20 frame (từ ~12 m), raycast 54.750 tia → **216 det**.
   - Khác biệt: vệt thật dày và liền; plume sinh thưa hơn, bám sát đuôi xe.
 - **Nguồn:** `Crafter_static` · `.scratch/spray-presentation/fig10-static-100kmh-40m.png`
 - **Footer:** Phần 2 · Visualize · Fig. 10
