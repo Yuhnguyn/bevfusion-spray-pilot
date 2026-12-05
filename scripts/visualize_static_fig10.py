@@ -38,6 +38,8 @@ META = REPO / "data/roadspray/meta_data_dataset.json"
 SPEED = 100
 WFH = 1.0
 TARGET_M = 40.0
+MIN_CAR_RANGE_M = 2.0
+DT_S = 0.1
 CLS = "crafter"
 DIMS = {"length": 6.829, "width": 2.419, "height": 2.621}
 
@@ -101,9 +103,21 @@ def main() -> None:
             centre = first[1:4].copy()
             centre[:2] -= motion * speed_mps * dt
         rng = float(np.hypot(centre[0], centre[1]))
-        if rng < 12.0:
+        if rng < MIN_CAR_RANGE_M:
             continue
         frames.append((i, centre, rng))
+    # Bag bắt đầu khi xe đã ở ~12 m nên không có frame thật nào gần hơn:
+    # dựng thêm quỹ đạo tổng hợp từ MIN_CAR_RANGE_M để cụm có lịch sử từ 2 m.
+    first_idx, first_centre, first_rng = frames[0]
+    steps_back = int(np.ceil((first_rng - MIN_CAR_RANGE_M) / (speed_mps * DT_S)))
+    pre: list[tuple[int, np.ndarray, float]] = []
+    for k in range(steps_back, 0, -1):
+        centre_pre = first_centre.copy()
+        centre_pre[:2] -= motion * speed_mps * (k * DT_S)
+        pre.append((-k, centre_pre, float(np.hypot(centre_pre[0],
+                                                   centre_pre[1]))))
+    frames = pre + frames
+
     target_i, centre, target_r = min(frames, key=lambda f: abs(f[2] - TARGET_M))
     print(f"target frame {target_i}: car {target_r:.1f} m, {len(frames)} frame")
 
@@ -132,7 +146,7 @@ def main() -> None:
     rear = float(centre[:2] @ motion) - DIMS["length"] / 2.0
     centre_t = float(centre[:2] @ lateral)
     behind_box = (
-        (along_all <= rear) & (along_all >= rear - 20.0)
+        (along_all <= rear)
         & (np.abs(lat_all - centre_t) <= DIMS["width"] / 2.0)
         & (height > H_ABOVE_M) & (height <= 1.5)
     )
@@ -144,7 +158,7 @@ def main() -> None:
                        DIMS["length"], DIMS["width"], DIMS["height"], yaw]],
                      dtype=np.float64)
         ctx = PlumeContext(
-            scene_token=Path(name).stem, frame_index=idx, epoch=0,
+            scene_token=Path(name).stem, frame_index=j, epoch=0,
             sensor_origin=np.zeros(3), ego_speed_mps=0.0,
             object_speed_mps=SPEED / 3.6, wfh_mm=WFH, road_z_m=road_z,
             object_velocity_ego_mps=np.array([motion[0], motion[1], 0.0]) * (SPEED / 3.6),

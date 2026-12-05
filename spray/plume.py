@@ -366,6 +366,7 @@ def inject_plume_stateful(
     vehicle_class: str = "crafter",
     sample_water_film: bool = True,
     water_film_mm: float | None = None,
+    warm_start: bool = True,
 ) -> PlumeResult:
     """Thêm plume có cụm SỐNG qua nhiều frame — đường production.
 
@@ -383,6 +384,9 @@ def inject_plume_stateful(
     - Mức ẩm: ``water_film_mm`` khác ``None`` ⇒ dùng số đó, không lấy mẫu;
       ngược lại ``sample_water_film`` ⇒ lấy mẫu theo scene [PAPER §V]; tắt ⇒ giữ
       ``wfh_mm`` của caller.
+    - ``warm_start=False``: không nhồi trạng thái dừng ở frame đầu scene; state
+      bắt đầu RỖNG và chỉ tích luỹ theo quỹ đạo. Dùng khi so với dữ liệu thật mà
+      vệt plume phải tự dựng từ đầu bag.
     - ``substeps``: số chu kỳ ``dt`` gộp trong một lần gọi. ``dt`` là độ dài
       **một** chu kỳ; tổng thời gian là ``dt * substeps``. Frame 0,1 s (SSPP)
       dùng ``substeps = 1``; keyframe 0,5 s (nuScenes) dùng ``dt = 0.1,
@@ -476,7 +480,7 @@ def inject_plume_stateful(
                 dtype=np.float64,
             )
 
-            if state.needs_warm_start(context.scene_token):
+            if warm_start and state.needs_warm_start(context.scene_token):
                 state.warm_start(
                     context,
                     object_id=index,

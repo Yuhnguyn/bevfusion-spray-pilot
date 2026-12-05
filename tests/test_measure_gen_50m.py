@@ -6,11 +6,24 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from scripts.measure_gen_50m import WINDOW_HI_M, WINDOW_LO_M, box_metrics_at
+import scripts.measure_gen_50m as measure_gen_50m
+from scripts.measure_gen_50m import (
+    VEHICLE_BOX_LENGTH_M,
+    WINDOW_HI_M,
+    WINDOW_LO_M,
+    box_metrics_at,
+)
 
 
 def test_window_constants():
     assert (WINDOW_LO_M, WINDOW_HI_M) == (45.0, 55.0)
+
+
+def test_default_box_covers_ego_to_tail():
+    # hộp mặc định = từ mặt đuôi ở mép xa của cửa sổ về tới ego
+    assert measure_gen_50m.BOX_LENGTH_M == (
+        WINDOW_HI_M - VEHICLE_BOX_LENGTH_M / 2.0
+    )
 
 
 def test_box_anchored_at_car_x():
@@ -23,8 +36,9 @@ def test_box_anchored_at_car_x():
     assert out["cpf"]["1.0"] == 1
 
 
-def test_box_excludes_other_depth():
+def test_box_excludes_other_depth(monkeypatch):
     # điểm ở depth 25 m (ngoài hộp 20 m) và depth -2 m (trước mặt đuôi) bị loại
+    monkeypatch.setattr(measure_gen_50m, "BOX_LENGTH_M", 20.0)
     rear = 50.0 - 3.4
     pts = np.array([
         [rear - 25.0, 0.0, -0.8, 0, 0],
